@@ -35,6 +35,7 @@ env:
 jobs:
   source:
     name: Corresponding Velo source
+    if: inputs.only != 'windows'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +51,8 @@ jobs:
     name: Windows x64 installer (unsigned)
     if: inputs.only == 'all' || inputs.only == 'windows'
     runs-on: windows-2022
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -113,24 +116,21 @@ jobs:
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
           modules: ${{ env.QT_MODULES }}
-          cache: true
-          cache-key-prefix: qt-windows-x64-release
+          cache: false
 
       # ── Qt Installer Framework ────────────────────────────────────────────
       - name: Install Qt Installer Framework
-        shell: bash
+        shell: pwsh
         run: |
-          pip install aqtinstall
-          aqt install-tool windows desktop ${{ env.QT_IFW_TOOL }} \
-            --outputdir "${{ runner.temp }}/qtifw"
-          IFW_DIR="${{ runner.temp }}/qtifw/Tools/QtInstallerFramework/${{ env.QT_IFW_VERSION }}"
-          echo "QT_IFW_DIR=${IFW_DIR}" >> "$GITHUB_ENV"
-          echo "PATH=${IFW_DIR}/bin:${PATH}" >> "$GITHUB_ENV"
-
-      # ── yt-dlp (bundled for dashboard video playback) ────────────────────
-      - name: Install yt-dlp
-        shell: bash
-        run: pip install yt-dlp
+          $root = Join-Path $env:RUNNER_TEMP 'qtifw'
+          python -m pip install "aqtinstall==3.3.0"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m aqt install-tool windows desktop $env:QT_IFW_TOOL qt.tools.ifw.47 --outputdir $root
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $ifw = Join-Path $root "Tools/QtInstallerFramework/$env:QT_IFW_VERSION"
+          if (-not (Test-Path "$ifw/bin/binarycreator.exe")) { throw "Missing Qt IFW binarycreator in $ifw" }
+          "QT_IFW_DIR=$ifw" >> $env:GITHUB_ENV
+          "$ifw/bin" >> $env:GITHUB_PATH
 
       # ── Strip dangling Qt SQL driver plugin CMake configs (aqt workaround) ──
       # Same aqtinstall defect as the Linux job: Qt6Sql ships *DriverPlugin
@@ -518,7 +518,6 @@ jobs:
         working-directory: fincept-qt/build
         run: |
           set -euo pipefail
-          export PATH="${QT_IFW_DIR}/bin:${PATH}"
           command -v binarycreator || { echo "::error::binarycreator not found"; exit 1; }
           cpack -G IFW -C ${{ env.BUILD_TYPE }} --verbose
           ls -lh ${{ env.APP_NAME }}-*-setup* 2>/dev/null || ls -lh *.exe 2>/dev/null || true
@@ -577,7 +576,8 @@ jobs:
           $missing = 0
           $required = @(
             'VeloTerminal.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll',
-            'qt.conf', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll'
+            'qt.conf', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll',
+            'velo-edition.txt', 'scripts/yfinance_data.py'
           )
           if (Test-Path (Join-Path $dest 'Qt6WebEngineCore.dll')) {
             $required += @(
@@ -610,16 +610,61 @@ jobs:
           }
           Write-Host "Installer payload OK — all essential runtime files present in the shipped tree."
 
+      - name: Launch the installed application on a fresh profile
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'velo-payload-check'
+          $env:VELO_DATA_DIR = Join-Path $env:RUNNER_TEMP 'velo-first-launch'
+          New-Item -ItemType Directory -Path $env:VELO_DATA_DIR | Out-Null
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          foreach ($key in 'QT_PLUGIN_PATH','QT_QPA_PLATFORM_PLUGIN_PATH','QML_IMPORT_PATH','QML2_IMPORT_PATH') {
+            Remove-Item "Env:$key" -ErrorAction SilentlyContinue
+          }
+          $app = Start-Process -FilePath "$dest/VeloTerminal.exe" -WorkingDirectory $dest -PassThru
+          try {
+            $limit = (Get-Date).AddSeconds(90)
+            do {
+              $app.Refresh()
+              if ($app.HasExited) { throw "Installed Velo exited before setup (exit $($app.ExitCode))" }
+              if ($app.MainWindowTitle -like '*First-Time Setup*') {
+                Write-Host "Installed window: $($app.MainWindowTitle)"
+                break
+              }
+              if ((Get-Date) -gt $limit) { throw "Expected first-time setup. Last window: $($app.MainWindowTitle)" }
+              Start-Sleep -Milliseconds 500
+            } while ($true)
+          } finally {
+            if (-not $app.HasExited) { $app.Kill($true); $app.WaitForExit() }
+          }
+
+      - name: Publish verified Windows installer and corresponding source
+        if: inputs.only == 'windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setups = @(Get-ChildItem 'fincept-qt/build/VeloTerminal-*-windows-x64-setup.exe')
+          if ($setups.Count -ne 1) { throw "Expected one verified Windows installer; found $($setups.Count)" }
+          $tag = "velo-windows-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$tag" -f "sha=$env:GITHUB_SHA" --silent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release create $tag ($setups[0].FullName) --verify-tag --latest=false --title "Velo Terminal for Windows x64" --notes "Unsigned Windows x64 installer. The source archives on this release contain the corresponding build commit ($env:GITHUB_SHA)."
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "Verified installer and source: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/tag/$tag" >> $env:GITHUB_STEP_SUMMARY
+
       # ── Upload ────────────────────────────────────────────────────────────
       # Narrow the glob to the installer output — the broader `*.exe` pattern
       # would also catch the main VeloTerminal.exe binary, which we don't
       # want to publish as a release asset (users should run the installer).
       - name: Upload artifact
+        if: inputs.only == 'all'
         uses: actions/upload-artifact@v4
         with:
           name: VeloTerminal-Windows-x64-installer
           path: fincept-qt/build/VeloTerminal-*-windows-x64-setup.exe
-          retention-days: 30
+          retention-days: 1
+          if-no-files-found: error
 
 # ═════════════════════════════════════════════════════════════════════════════
 # JOB 2 — Linux x64 .deb (bundled Qt under /opt/velo-terminal)
