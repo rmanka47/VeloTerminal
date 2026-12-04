@@ -46,6 +46,12 @@
 #include <memory>
 #include <vector>
 
+namespace fincept::ai_chat::detail {
+thread_local ProgressEmitter t_progress_emitter;
+thread_local QString t_chat_session_id;
+thread_local QString t_reasoning_effort;
+} // namespace fincept::ai_chat::detail
+
 namespace fincept::ai_chat {
 
 static constexpr const char* kLlmSvcTag = "LlmService";

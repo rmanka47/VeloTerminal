@@ -36,7 +36,7 @@ endif()
 project(VeloTerminal VERSION 4.5.3 LANGUAGES C CXX)
 
 # Strip C/C++ flags out of RC invocations — rc.exe only understands /D, /I, /fo.
-if(WIN32)
+if(MSVC)
     set(CMAKE_RC_FLAGS "/nologo" CACHE STRING "" FORCE)
     set(CMAKE_RC_FLAGS_RELEASE "" CACHE STRING "" FORCE)
     set(CMAKE_RC_FLAGS_DEBUG "" CACHE STRING "" FORCE)
@@ -49,6 +49,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
+if(MINGW AND CMAKE_CROSSCOMPILING)
+    # The Linux host rcc can use Zstd, which the Windows Qt kit omits.
+    set(CMAKE_AUTORCC_OPTIONS "--no-zstd")
+endif()
 set(CMAKE_AUTOUIC ON)
 
 # ── Pinned toolchain enforcement ─────────────────────────────────────────────
@@ -4325,7 +4329,7 @@ endif()
 # CryptProtectData/CryptUnprotectData pair that wraps the SecureStorage DEK.
 if(WIN32)
     # wintrust: Authenticode check of a downloaded installer (UpdateInstaller_win.cpp).
-    target_link_libraries(VeloTerminal PRIVATE dbghelp crypt32 wintrust)
+    target_link_libraries(VeloTerminal PRIVATE dbghelp crypt32 wintrust iphlpapi)
     # A linker map next to the executable: lets the module+offset frames in
     # <logs>/ui_stalls.log (src/core/debug/UiStallMonitor.cpp) be resolved to
     # function names without shipping a PDB.
@@ -4340,7 +4344,7 @@ if(WIN32)
     get_target_property(OPENSSL_SSL_DLL    OpenSSL::SSL    IMPORTED_LOCATION)
 
     # IMPORTED_LOCATION may point to the .lib on Windows — find the matching .dll
-    if(OPENSSL_CRYPTO_DLL MATCHES "\\.lib$" OR NOT OPENSSL_CRYPTO_DLL)
+    if(OPENSSL_CRYPTO_DLL MATCHES "\\.(lib|a)$" OR NOT OPENSSL_CRYPTO_DLL)
         # Search common locations for the DLL
         find_file(OPENSSL_CRYPTO_DLL_FILE
             NAMES libcrypto-3-x64.dll libcrypto-3.dll libcrypto.dll

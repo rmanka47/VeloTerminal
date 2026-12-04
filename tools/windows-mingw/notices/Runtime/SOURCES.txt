@@ -1,0 +1,26 @@
+Sources for the x86-64 Windows compiler runtime libraries
+
+The installed libgcc_s_seh-1.dll and libstdc++-6.dll come from Debian binary
+package gcc-mingw-w64-x86-64-posix-runtime, version 14.2.0-19+27+b1.
+Its package metadata identifies gcc-mingw-w64 version 27 and a Built-Using
+dependency on gcc-14 version 14.2.0-19. Both corresponding source packages
+are listed below. libwinpthread-1.dll comes from mingw-w64-x86-64-dev
+version 12.0.0-5, source package mingw-w64 version 12.0.0-5.
+
+Download each .dsc and the accompanying archives listed beneath it into one
+directory. On Debian, dpkg-source -x FILE.dsc unpacks each source package.
+The signed source descriptions contain file sizes and SHA-256 checksums.
+The source archives include the Debian packaging and build instructions.
+
+https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64_27.dsc
+https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64_27.tar.xz
+
+https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/g/gcc-14/gcc-14_14.2.0-19.dsc
+https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/g/gcc-14/gcc-14_14.2.0.orig.tar.gz
+https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/g/gcc-14/gcc-14_14.2.0-19.debian.tar.xz
+
+https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/m/mingw-w64/mingw-w64_12.0.0-5.dsc
+https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/m/mingw-w64/mingw-w64_12.0.0.orig.tar.bz2
+https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/m/mingw-w64/mingw-w64_12.0.0.orig.tar.bz2.asc
+https://snapshot.debian.org/archive/debian/20261117T190000Z/pool/main/m/mingw-w64/mingw-w64_12.0.0-5.debian.tar.xz
+
