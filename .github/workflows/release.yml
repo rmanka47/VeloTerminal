@@ -87,20 +87,21 @@ jobs:
           set -euo pipefail
           VCPKG_ROOT="${VCPKG_INSTALLATION_ROOT:-C:/vcpkg}"
           VCPKG_ROOT="${VCPKG_ROOT//\\//}"   # backslashes -> forward slashes (the v4.1.0 bug)
-          "$VCPKG_ROOT/vcpkg" install openssl:x64-windows zlib:x64-windows-static-md --no-print-usage
+          VCPKG_BINARY_SOURCES=clear "$VCPKG_ROOT/vcpkg" install openssl:x64-windows zlib:x64-windows-static-md --no-print-usage
           OPENSSL_DIR="$VCPKG_ROOT/installed/x64-windows"
           ZLIB_DIR="$VCPKG_ROOT/installed/x64-windows-static-md"
           echo "OPENSSL_ROOT_DIR=$OPENSSL_DIR" >> "$GITHUB_ENV"
           echo "ZLIB_ROOT=$ZLIB_DIR" >> "$GITHUB_ENV"
           ls "$OPENSSL_DIR/lib/libcrypto.lib" && echo "libcrypto.lib confirmed"
-          # vcpkg's static-md zlib ships the archive as "zs.lib", a name stock
-          # CMake FindZLIB does NOT search for (it looks for z/zlib/zlib1/...).
-          # Alias it to "zlib.lib" so find_package(ZLIB) links the static
-          # archive instead of falling through to a stray system zlib (the
-          # v4.1.0 "z.dll" failure mode). It's a copy, so the archive is intact.
+          # FindZLIB expects zlib.lib; vcpkg's static-md release library is
+          # libzs.lib for zlib 1.4 and zs.lib in earlier packages.
           if [ ! -f "$ZLIB_DIR/lib/zlib.lib" ]; then
-            ALT="$(ls "$ZLIB_DIR"/lib/z*.lib 2>/dev/null | head -1 || true)"
-            if [ -n "$ALT" ]; then cp "$ALT" "$ZLIB_DIR/lib/zlib.lib"; echo "Aliased $(basename "$ALT") -> zlib.lib"; fi
+            for archive in libzs.lib zs.lib zlibstatic.lib z.lib; do
+              if [ -f "$ZLIB_DIR/lib/$archive" ]; then
+                cp "$ZLIB_DIR/lib/$archive" "$ZLIB_DIR/lib/zlib.lib"
+                break
+              fi
+            done
           fi
           if [ ! -f "$ZLIB_DIR/lib/zlib.lib" ]; then
             echo "::error::static zlib archive not found in $ZLIB_DIR/lib"
