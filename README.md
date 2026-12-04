@@ -4,6 +4,12 @@
 
 Velo Terminal is a desktop workstation for researching markets, tracking portfolios and testing trading ideas. You can look up a company, read its financial statements, compare it with peers, and check how a trading rule would have behaved on historical prices. The intended users are students, independent investors, analysts and quantitative researchers.
 
+## Install on Windows
+
+On a 64-bit Intel or AMD Windows PC, download the installer, double-click it and follow setup. Open **Velo Terminal** from the Start menu. On first launch, choose **Begin setup** to install the Python tools, or **Skip for now** to go straight to sign-in.
+
+[Download Velo Terminal for Windows x64](https://github.com/rmanka47/VeloTerminal/releases/download/v4.5.3-windows-x64-native-charts/VeloTerminal-4.5.3-windows-x64-setup.exe) · [Release notes and matching source](https://github.com/rmanka47/VeloTerminal/releases/tag/v4.5.3-windows-x64-native-charts)
+
 ## What you can do
 
 | Question | Where to work | What you get |
