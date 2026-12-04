@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Velo Terminal
+GenericName=Financial Intelligence Terminal
+Comment=Professional financial data terminal with AI analytics, trading, and market data
+Exec=VeloTerminal
+Icon=com.velo.Terminal
+Terminal=false
+StartupWMClass=VeloTerminal
+StartupNotify=true
+Categories=Finance;Office;Science;
+Keywords=finance;trading;stocks;crypto;portfolio;AI;analytics;markets;

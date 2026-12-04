@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-labelledby="title">
+  <title id="title">Velo Terminal</title>
+  <rect width="128" height="128" rx="24" fill="#0b1d2a"/>
+  <path fill="#e5faf3" d="M16 37h22l24 39-12 21z"/>
+  <path fill="#4de0ac" d="M54 97l33-56h23L77 97zM91 34l5-9h23l-5 9z"/>
+</svg>

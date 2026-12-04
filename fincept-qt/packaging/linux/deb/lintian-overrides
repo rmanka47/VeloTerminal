@@ -1,0 +1,55 @@
+# Lintian overrides of the velo-terminal .deb, installed as
+# /usr/share/lintian/overrides/velo-terminal. The package is a
+# self-contained application bundle under /opt (like the vendor packages of
+# Chrome or VS Code), not a Debian archive package. Errors outside this list
+# fail the release (release.yml, job verify-deb, "Lint the package").
+
+# The bundle — Qt 6.8 with its WebEngine runtime, which no supported
+# distribution ships — lives under the package's own /opt prefix.
+velo-terminal: dir-or-file-in-opt
+
+# Bundled libraries and plugins are found through $ORIGIN-relative RUNPATHs,
+# never a system path, so nothing leaks into other programs.
+velo-terminal: custom-library-search-path
+
+# Bundled Qt / Qt WebEngine libraries carry their own copies of third-party
+# code (zlib, libpng, ICU, ...).
+velo-terminal: embedded-library
+
+# Private libraries of the bundle: no SONAME policy, shlibs or symbols file
+# applies to them.
+velo-terminal: package-name-doesnt-match-sonames
+velo-terminal: shlib-without-versioned-soname
+velo-terminal: non-dev-pkg-with-shlib-symlink
+velo-terminal: lacks-unversioned-link-to-shared-library
+velo-terminal: shared-library-lacks-prerequisites
+velo-terminal: library-not-linked-against-libc
+velo-terminal: arch-dependent-file-not-in-arch-specific-directory
+
+# Prebuilt upstream binaries (Qt kit, yt-dlp). Stripping yt-dlp would cut off
+# its PyInstaller payload.
+velo-terminal: unstripped-binary-or-object
+velo-terminal: hardening-no-fortify-functions
+velo-terminal: hardening-no-relro
+velo-terminal: hardening-no-pie
+velo-terminal: statically-linked-binary
+
+# The bundled Python analytics scripts run with the terminal's own managed
+# Python (installed at first start), never the system's.
+velo-terminal: missing-dep-for-interpreter
+velo-terminal: python-script-but-no-python-dep
+velo-terminal: script-not-executable
+velo-terminal: unusual-interpreter
+velo-terminal: wrong-path-for-interpreter
+velo-terminal: executable-not-elf-or-script
+
+# Content the app renders (KLineChart, wallet pages, notebooks) with its own
+# scripts, fonts and licence texts.
+velo-terminal: embedded-javascript-library
+velo-terminal: privacy-breach-generic
+velo-terminal: font-in-non-font-package
+velo-terminal: extra-license-file
+velo-terminal: package-contains-documentation-outside-usr-share-doc
+
+# A desktop application with no command-line interface to document.
+velo-terminal: no-manual-page

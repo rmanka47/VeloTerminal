@@ -1,0 +1,34 @@
+# Velo Terminal
+
+![Velo Terminal](fincept-qt/resources/branding/velo-wordmark.svg)
+
+Velo Terminal is a desktop workstation for researching markets, tracking portfolios and testing trading ideas. You can look up a company, read its financial statements, compare it with peers, and check how a trading rule would have behaved on historical prices. The intended users are students, independent investors, analysts and quantitative researchers.
+
+## What you can do
+
+| Question | Where to work | What you get |
+| --- | --- | --- |
+| How is this company doing? | Equity Research, Screener, Markets, News | Price history, filings, company fundamentals, peer comparisons and headlines where the selected source supplies them |
+| What drives my portfolio? | Watchlist, Portfolio | A list of instruments to follow, holdings, gains and losses, allocation and risk measures |
+| Would a trading rule have worked in the past? | Backtesting | A simulated history, benchmark comparisons and the size of past declines |
+| How does placing an order work? | Paper trading | A simulated order, position and account balance using virtual funds |
+| Can I execute a real trade? | Equity Trading or Crypto Trading | An order submitted through a configured live broker or exchange using its credentials and permissions |
+| Can I automate or share my research? | Notebooks, Node Editor, AI Chat, Report Builder | Python calculations, repeatable workflows, analysis using a configured model and reports you can export |
+
+[Read the practical user guide](docs/USING_VELO.md) · [Open the two-page PDF guide](docs/Velo-Terminal-Guide.pdf) · [Build Velo on your computer](docs/GETTING_STARTED.md)
+
+![Velo Terminal sign-in screen](images/Velo-Sign-In.png)
+
+## Accounts, data and cost
+
+The application is written in C++ and Qt, runs analytics in Python and stores workspace data locally in SQLite. First-run setup downloads the analytics environment. Some analytics screens also call Fincept’s API. Normal sign-in uses the original project's Fincept account service and local device PIN. Cloud sync is optional and defaults to off.
+
+The source is free. Data providers set their own prices, delays, coverage and redistribution terms. Cloud models may charge per request or token. A model running locally with Ollama can avoid a hosted-model bill. Trades in a live account can incur fees and losses. To try the trading workflow with virtual funds, select the built-in paper account.
+
+## Origin and license
+
+Velo Terminal is an independently branded modification of the Fincept Terminal open edition from the supplied 4.5.3 source tree. Changes dated December 2, 2026 include the Velo name and artwork, application and installer identity, interface branding and documentation. Fincept Corporation holds the upstream copyright, © 2025–2026. The upstream names and logo are its trademarks. Fincept continues to operate its own account, data and paid services. Its Enterprise offering is a separate product.
+
+The fork is distributed under the GNU Affero General Public License, version 3 or later, without warranty. Keep the copyright and license notices when sharing copies. If you distribute binaries, supply the corresponding source as the license requires. If you run a modified version for remote users, offer those users the corresponding source. Third-party materials retain their accompanying notices. The other screenshots in `images/` and the older translated upstream readmes describe the original project.
+
+[Full license](LICENSE) · [Upstream source project](https://github.com/Fincept-Corporation/FinceptTerminal)

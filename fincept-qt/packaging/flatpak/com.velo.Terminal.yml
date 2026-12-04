@@ -1,0 +1,161 @@
+id: com.velo.Terminal
+runtime: org.kde.Platform
+# A supported KDE runtime (6.8 is end-of-life: Flathub rejects it and users are
+# warned on every update). Keep it equal to the image tag of the build-flatpak
+# job in .github/workflows/release.yml; move both to the newest kde-6.x that
+# github.com/flathub-infra/actions-images lists.
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+command: VeloTerminal
+
+finish-args:
+  # Network — market data, trading APIs, LLM providers, news feeds,
+  # WebSocket streams, and first-run Python runtime download.
+  - --share=network
+  # X11 / Wayland display.
+  # Both sockets on purpose. The app prefers X11 whenever an X display exists
+  # (main.cpp choose_linux_platform: "xcb;wayland") because its docking layout
+  # — floating and tear-off panels, drag-to-dock — and custom window chrome have
+  # only been validated on X11/XWayland; native Wayland is the fallback for
+  # sessions without X. With fallback-x11 Flatpak withholds the X socket in a
+  # Wayland session, which would silently put every Wayland user on the
+  # unvalidated path. Flathub's linter asks for fallback-x11 instead: switch
+  # back once the docking UI has been validated on native Wayland
+  # (FINCEPT_WAYLAND=1 forces it for testing).
+  - --share=ipc
+  - --socket=x11
+  - --socket=wayland
+  # GPU acceleration for Qt rendering and charts
+  - --device=dri
+  # Audio — voice commands / speech recognition
+  - --socket=pulseaudio
+  # Keep Velo profiles and the Python runtime across updates.
+  - --persist=.local/share
+  # Desktop notifications and the tray icon (ui/notifications/DesktopNotifier:
+  # QSystemTrayIcon talks to these D-Bus services directly; without them alerts
+  # are silently dropped and no tray icon appears).
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Coding agents (Agent Workbench runs, terminal AI through a harness, the
+  # CONNECT tab's one-click "claude mcp add" / "codex mcp add") are CLIs the
+  # USER installed on their own system — Claude Code, Codex, Gemini CLI, Qwen
+  # Code, Cursor, Copilot, Grok — with their own sign-in and config in the
+  # user's home. They cannot run inside the sandbox, so the app starts them on
+  # the host with `flatpak-spawn --host` (src/core/process/HostExec.cpp), which
+  # needs this name (org.freedesktop.Flatpak.Development.HostCommand). Flathub
+  # linter: finish-args-flatpak-spawn-access (a warning; review needs the
+  # justification above). Optional: without it (flatpak override --user
+  # --no-talk-name=org.freedesktop.Flatpak com.velo.Terminal) the rest
+  # of the app works and the harness rows say how to allow it again. Nothing
+  # else is granted for this: no home/host filesystem access — the CLIs reach
+  # their own files on the host, per-run files go through the per-app runtime
+  # folder and the persisted data root, and the CLIs reach the terminal's MCP
+  # server on 127.0.0.1 through the shared network namespace (--share=network).
+  - --talk-name=org.freedesktop.Flatpak
+  # Reports exported without a file dialog (the Report Builder's default export
+  # folder, scheduled report runs, the MCP report tool) go to
+  # ~/Documents/Velo Reports; without this grant they would land in the
+  # sandbox's private home and be lost. File dialogs go through the document
+  # portal and need no grant. No secret-service access is needed: credentials
+  # live in the app's own encrypted SQLite store in the persisted data root.
+  - --filesystem=xdg-documents/Velo Reports:create
+
+# Files the build installs that the sandboxed app never uses. Without this the
+# package also exported a second desktop entry and a second AppStream file under
+# the non-Flatpak id (fincept-terminal.desktop / .appdata.xml), which software
+# centres and the Flathub linter read as a second, broken application.
+cleanup:
+  # Static libraries, headers and CMake/pkg-config files of the bundled deps
+  # (md4c, QXlsx, Qt-Advanced-Docking-System) — build-time only.
+  - /include
+  - /lib64
+  - /lib/cmake
+  - /lib/pkgconfig
+  - '*.a'
+  - /bin/md2html
+  - /share/man
+  # Desktop integration for the .deb id (velo-terminal,
+  # CMakeLists.txt "Edition identity"); Flatpak exports only the
+  # com.velo.Terminal.* files.
+  - /share/applications/velo-terminal.desktop
+  - /share/metainfo/velo-terminal.appdata.xml
+  - /share/icons/hicolor/256x256/apps/velo-terminal.png
+  # Uninstaller for system packages — meaningless inside a sandbox.
+  - /share/velo-terminal/uninstall.sh
+  # Copies of the runtime's own Qt Wayland plugins; Qt loads them from the
+  # KDE runtime, never from here.
+  - /share/velo-terminal/plugins
+
+modules:
+  # ── md4c (CommonMark markdown parser) ──────────────────────────────────────
+  # Built and installed separately so the main build's find_package() can
+  # locate it when FETCHCONTENT_FULLY_DISCONNECTED is ON.
+  - name: md4c
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=OFF
+    sources:
+      - type: git
+        url: https://github.com/mity/md4c.git
+        commit: 729e6b8b320caa96328968ab27d7db2235e4fb47
+
+  # ── Main application ───────────────────────────────────────────────────────
+  # FINCEPT_QT_PIN_MODE=ANY: a Flatpak uses the Qt of its runtime, which is
+  # newer than the 6.8.x the other installers pin.
+  - name: VeloTerminal
+    buildsystem: simple
+    build-commands:
+      - |
+        SRC=$(pwd)
+        cmake -B _build -S fincept-qt -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_INSTALL_PREFIX=/app \
+          -DFINCEPT_QT_PIN_MODE=ANY \
+          -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
+          -DFETCHCONTENT_SOURCE_DIR_QXLSX=$SRC/vendor/qxlsx \
+          -DFETCHCONTENT_SOURCE_DIR_MD4C=$SRC/vendor/md4c \
+          -DFETCHCONTENT_SOURCE_DIR_QGEOVIEW=$SRC/vendor/qgeoview \
+          -DFETCHCONTENT_SOURCE_DIR_QTADS=$SRC/vendor/qtads \
+          -DFETCHCONTENT_SOURCE_DIR_ED25519=$SRC/vendor/ed25519 \
+          -DFINCEPT_DOWNLOAD_YTDLP=OFF \
+          -DFINCEPT_YTDLP_EXE=$SRC/vendor/ytdlp/yt-dlp_linux
+      - cmake --build _build --parallel
+      - cmake --install _build
+    sources:
+      # Build the fork from this checkout.
+      - type: dir
+        path: ../../..
+      # Vendored FetchContent dependencies (no network during build)
+      - type: git
+        url: https://github.com/QtExcel/QXlsx.git
+        commit: 3192b808a283f8eb18c97b9a087bf085054e9bb0
+        dest: vendor/qxlsx
+      - type: git
+        url: https://github.com/mity/md4c.git
+        commit: 729e6b8b320caa96328968ab27d7db2235e4fb47
+        dest: vendor/md4c
+      - type: git
+        url: https://github.com/AmonRaNet/QGeoView.git
+        commit: 4b2c52c80940e1073c259ded1a57df83036ba1c9
+        dest: vendor/qgeoview
+      - type: git
+        url: https://github.com/githubuser0xFFFF/Qt-Advanced-Docking-System.git
+        commit: 87cffe5d40307c61141c88b88c10c5e7d181d880
+        dest: vendor/qtads
+      - type: git
+        url: https://github.com/orlp/ed25519.git
+        commit: b1f19fab4aebe607805620d25a5e42566ce46a0e
+        dest: vendor/ed25519
+      # yt-dlp for dashboard video playback. The build sandbox has no network,
+      # so CMake's configure-time download cannot run here; the same pinned
+      # release (FINCEPT_YTDLP_VERSION / FINCEPT_YTDLP_SHA256 in CMakeLists.txt)
+      # is fetched as a checksummed source instead and handed over with
+      # -DFINCEPT_YTDLP_EXE. Bump it together with those two values.
+      - type: file
+        url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.03.17/yt-dlp_linux
+        sha256: c2b0189f581fe4a2ddd41954f1bcb7d327db04b07ed0dea97e4f1b3e09b5dd8e
+        dest: vendor/ytdlp
+        dest-filename: yt-dlp_linux
+        only-arches:
+          - x86_64

@@ -1,0 +1,24 @@
+# AppArmor profile of Velo Terminal (.deb). The package's postinst
+# copies it to /etc/apparmor.d/velo-terminal where AppArmor 4 can
+# compile it (Ubuntu 24.04+, Debian 13+) and postrm removes it.
+#
+# Ubuntu restricts unprivileged user namespaces; QtWebEngine's Chromium sandbox
+# needs them. As upstream AppArmor's own QtWebEngineProcess profile and the
+# vendor packages of Chromium-based apps do, the profiles below confine nothing
+# (flags=(unconfined)) and only allow creating user namespaces, for the
+# terminal and for its WebEngine helper process.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile velo-terminal /opt/velo-terminal/bin/VeloTerminal flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/velo-terminal>
+}
+
+profile velo-terminal-webengine /opt/velo-terminal/libexec/QtWebEngineProcess flags=(unconfined) {
+  userns,
+
+  include if exists <local/velo-terminal-webengine>
+}

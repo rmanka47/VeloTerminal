@@ -1,0 +1,2342 @@
+name: Build Velo Terminal installer artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Which platform to package
+        type: choice
+        default: deb
+        options:
+          - deb
+          - flatpak
+          - windows
+          - macos
+          - all
+
+permissions:
+  contents: read
+
+env:
+  BUILD_TYPE: Release
+  QT_VERSION: "6.8.3"
+  # qtserialport: the qtpositioning NMEA plugin (libqtposition_nmea) links
+  # Qt6SerialPort; without it linuxdeploy/macdeployqt/windeployqt fail resolving
+  # libQt6SerialPort. The app doesn't use serial GPS — this just satisfies deploy.
+  QT_MODULES: "qtcharts qtwebsockets qtmultimedia qtwebengine qtwebchannel qtpositioning qtserialport"
+  QT_IFW_VERSION: "4.7"
+  QT_IFW_TOOL: "tools_ifw"
+  APP_NAME: VeloTerminal
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+# ═════════════════════════════════════════════════════════════════════════════
+# JOB 1 — Windows x64 Installer (QtIFW .exe)
+# ═════════════════════════════════════════════════════════════════════════════
+jobs:
+  source:
+    name: Corresponding Velo source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Archive the source at the build commit
+        run: git archive --format=tar.gz --prefix=Velo-Terminal/ HEAD > Velo-Terminal-source.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Velo-Terminal-source
+          path: Velo-Terminal-source.tar.gz
+          if-no-files-found: error
+
+  build-windows:
+    name: Windows x64 installer (unsigned)
+    if: inputs.only == 'all' || inputs.only == 'windows'
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      # ── OpenSSL (dynamic) + zlib (STATIC) dev libs ────────────────────────
+      # zlib is required by find_package(ZLIB) (InstrumentDecompress.cpp).
+      #
+      # HISTORY (the "z.dll missing" bug): v4.1.0 shipped a Windows exe that
+      # imported a DLL named "z.dll" which was never bundled, so the app died
+      # on launch with "z.dll was not found". Root cause: ZLIB_ROOT was built
+      # from VCPKG_INSTALLATION_ROOT, which on the runner contains BACKSLASHES
+      # (e.g. C:\vcpkg). The backslash mangled the path CMake's FindZLIB
+      # consumed, so the vcpkg zlib was never found and the link fell through
+      # to a stray system zlib whose import name is "z.dll". The deploy step
+      # only ever copied "zlib1.dll" (the wrong name) and the final gate never
+      # checked it, so the broken installer shipped silently.
+      #
+      # FIX: (1) normalise the path to forward slashes; (2) link zlib
+      # STATICALLY via the x64-windows-static-md triplet (static lib + dynamic
+      # CRT, matching Qt/MSVC /MD) so there is NO runtime zlib DLL to bundle or
+      # miss; (3) pass ZLIB_ROOT + ZLIB_USE_STATIC_LIBS to configure as -D
+      # cache vars (authoritative — FindZLIB does a NO_DEFAULT_PATH search of
+      # ZLIB_ROOT first). The "Verify dependency closure" step below is the
+      # safety net that v4.1.0 lacked.
+      - name: Install OpenSSL + zlib
+        shell: bash
+        run: |
+          set -euo pipefail
+          VCPKG_ROOT="${VCPKG_INSTALLATION_ROOT:-C:/vcpkg}"
+          VCPKG_ROOT="${VCPKG_ROOT//\\//}"   # backslashes -> forward slashes (the v4.1.0 bug)
+          "$VCPKG_ROOT/vcpkg" install openssl:x64-windows zlib:x64-windows-static-md --no-print-usage
+          OPENSSL_DIR="$VCPKG_ROOT/installed/x64-windows"
+          ZLIB_DIR="$VCPKG_ROOT/installed/x64-windows-static-md"
+          echo "OPENSSL_ROOT_DIR=$OPENSSL_DIR" >> "$GITHUB_ENV"
+          echo "ZLIB_ROOT=$ZLIB_DIR" >> "$GITHUB_ENV"
+          ls "$OPENSSL_DIR/lib/libcrypto.lib" && echo "libcrypto.lib confirmed"
+          # vcpkg's static-md zlib ships the archive as "zs.lib", a name stock
+          # CMake FindZLIB does NOT search for (it looks for z/zlib/zlib1/...).
+          # Alias it to "zlib.lib" so find_package(ZLIB) links the static
+          # archive instead of falling through to a stray system zlib (the
+          # v4.1.0 "z.dll" failure mode). It's a copy, so the archive is intact.
+          if [ ! -f "$ZLIB_DIR/lib/zlib.lib" ]; then
+            ALT="$(ls "$ZLIB_DIR"/lib/z*.lib 2>/dev/null | head -1 || true)"
+            if [ -n "$ALT" ]; then cp "$ALT" "$ZLIB_DIR/lib/zlib.lib"; echo "Aliased $(basename "$ALT") -> zlib.lib"; fi
+          fi
+          if [ ! -f "$ZLIB_DIR/lib/zlib.lib" ]; then
+            echo "::error::static zlib archive not found in $ZLIB_DIR/lib"
+            ls -la "$ZLIB_DIR/lib/" 2>&1 || true
+            exit 1
+          fi
+          echo "static zlib confirmed: $ZLIB_DIR/lib/zlib.lib"
+
+      # ── Qt ────────────────────────────────────────────────────────────────
+      - name: Install Qt ${{ env.QT_VERSION }}
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          modules: ${{ env.QT_MODULES }}
+          cache: true
+          cache-key-prefix: qt-windows-x64-release
+
+      # ── Qt Installer Framework ────────────────────────────────────────────
+      - name: Install Qt Installer Framework
+        shell: bash
+        run: |
+          pip install aqtinstall
+          aqt install-tool windows desktop ${{ env.QT_IFW_TOOL }} \
+            --outputdir "${{ runner.temp }}/qtifw"
+          IFW_DIR="${{ runner.temp }}/qtifw/Tools/QtInstallerFramework/${{ env.QT_IFW_VERSION }}"
+          echo "QT_IFW_DIR=${IFW_DIR}" >> "$GITHUB_ENV"
+          echo "PATH=${IFW_DIR}/bin:${PATH}" >> "$GITHUB_ENV"
+
+      # ── yt-dlp (bundled for dashboard video playback) ────────────────────
+      - name: Install yt-dlp
+        shell: bash
+        run: pip install yt-dlp
+
+      # ── Strip dangling Qt SQL driver plugin CMake configs (aqt workaround) ──
+      # Same aqtinstall defect as the Linux job: Qt6Sql ships *DriverPlugin
+      # CMake target files for MySQL/PSQL/ODBC/Mimer but not the plugin DLLs
+      # they reference, so find_package(Qt6 ... Sql) aborts at configure time
+      # ("references the file .../qsqlmysql.dll but this file does not exist").
+      # We only use SQLite — drop the dangling configs before configuring.
+      - name: Remove dangling Qt SQL driver plugin CMake configs
+        shell: bash
+        run: |
+          set -euo pipefail
+          SQL_CMAKE="${QT_ROOT_DIR}/lib/cmake/Qt6Sql"
+          if [ -d "${SQL_CMAKE}" ]; then
+            for drv in QMYSQLDriverPlugin QPSQLDriverPlugin QODBCDriverPlugin QMimerSQLDriverPlugin; do
+              rm -fv "${SQL_CMAKE}/Qt6${drv}"*.cmake || true
+            done
+          else
+            echo "::warning::${SQL_CMAKE} not found — skipping SQL plugin config cleanup"
+          fi
+
+      # ── Configure + Build ─────────────────────────────────────────────────
+      - name: Configure CMake
+        shell: bash
+        working-directory: fincept-qt
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" \
+            -DOPENSSL_ROOT_DIR="${OPENSSL_ROOT_DIR}" \
+            -DZLIB_ROOT="${ZLIB_ROOT}" \
+            -DZLIB_USE_STATIC_LIBS=ON \
+            -DDEPLOY_QT=ON \
+            -DFINCEPT_BUILD_INSTALLER=ON \
+            -DFINCEPT_REQUIRE_BUNDLED_YTDLP=ON
+
+      - name: Build
+        shell: bash
+        working-directory: fincept-qt
+        run: cmake --build build --config ${{ env.BUILD_TYPE }} --parallel 4
+
+      # ── Verify ───────────────────────────────────────────────────────────
+      - name: Verify binary
+        shell: bash
+        working-directory: fincept-qt
+        run: |
+          BINARY="build/Release/${{ env.APP_NAME }}.exe"
+          [ -f "$BINARY" ] || { echo "::error::Binary not found"; exit 1; }
+          echo "Binary: $BINARY ($(du -sh "$BINARY" | cut -f1))"
+
+      # ── Deploy Qt DLLs ────────────────────────────────────────────────────
+      # Mirrors the matrix build in build-cpp.yml — both must stage the SAME
+      # set of DLLs, plugins, and resources or the installer ships a broken
+      # app. Any addition here should also go into build-cpp.yml (and vice
+      # versa). Philosophy: ship everything windeployqt might miss, even if
+      # it's redundant — a 10MB larger installer is better than a crashing app.
+      - name: Deploy Qt DLLs (windeployqt)
+        shell: bash
+        working-directory: fincept-qt
+        run: |
+          set -euo pipefail
+          BUILD_DIR="build/Release"
+          QT_BIN="${QT_ROOT_DIR}/bin"
+          QT_PLUGINS="${QT_ROOT_DIR}/plugins"
+
+          WDQT="${QT_BIN}/windeployqt.exe"
+          [ -f "$WDQT" ] && "$WDQT" --release --no-translations --compiler-runtime \
+            --include-soft-plugins --force "${BUILD_DIR}/${{ env.APP_NAME }}.exe"
+
+          # qgeoview.dll is emitted by a FetchContent target and copied next to
+          # the exe by a POST_BUILD custom_command — confirm it's present so we
+          # catch the case where the custom_command silently failed.
+          if [ -f "${BUILD_DIR}/qgeoview.dll" ]; then
+            echo "qgeoview.dll present"
+          else
+            echo "::warning::qgeoview.dll missing from ${BUILD_DIR} — map widget will fail to load"
+          fi
+
+          # Qt Core DLLs — belt-and-suspenders for anything windeployqt misses.
+          # The Qt6WebEngine*/Qt6Qml*/Qt6Quick* set backs the KLineChart trading
+          # chart (Equity Trading / Equity Research). windeployqt is unreliable at
+          # deploying the WebEngine stack, and v4.1.0 shipped WITHOUT it — opening
+          # the Equity Trading tab then crashed because Chromium could not find
+          # QtWebEngineProcess.exe. The runtime data files (icudtl.dat / *.pak /
+          # locales) and the helper exe are copied in a dedicated block below.
+          for qt_dll in \
+            Qt6Core.dll Qt6Gui.dll Qt6Widgets.dll Qt6Charts.dll Qt6PrintSupport.dll \
+            Qt6Network.dll Qt6Sql.dll Qt6Concurrent.dll Qt6WebSockets.dll \
+            Qt6Multimedia.dll Qt6MultimediaWidgets.dll Qt6OpenGL.dll \
+            Qt6OpenGLWidgets.dll Qt6Svg.dll Qt6Xml.dll Qt6TextToSpeech.dll \
+            Qt6WebEngineCore.dll Qt6WebEngineWidgets.dll Qt6WebChannel.dll \
+            Qt6Quick.dll Qt6QuickWidgets.dll Qt6Qml.dll Qt6QmlMeta.dll \
+            Qt6QmlModels.dll Qt6QmlWorkerScript.dll Qt6Positioning.dll; do
+            [ -f "${QT_BIN}/${qt_dll}" ] && [ ! -f "${BUILD_DIR}/${qt_dll}" ] && \
+              cp "${QT_BIN}/${qt_dll}" "${BUILD_DIR}/" || true
+          done
+
+          # OpenSSL — Qt6::Network needs these for HTTPS. Qt ships them in its
+          # own bin/. Include the 1.1 names as a fallback for older Qt kits.
+          for ssl_dll in \
+            libssl-3-x64.dll libcrypto-3-x64.dll \
+            libssl-3.dll     libcrypto-3.dll \
+            libssl-1_1-x64.dll libcrypto-1_1-x64.dll; do
+            [ -f "${QT_BIN}/${ssl_dll}" ] && [ ! -f "${BUILD_DIR}/${ssl_dll}" ] && \
+              cp "${QT_BIN}/${ssl_dll}" "${BUILD_DIR}/" || true
+            [ -f "${OPENSSL_ROOT_DIR}/bin/${ssl_dll}" ] && [ ! -f "${BUILD_DIR}/${ssl_dll}" ] && \
+              cp "${OPENSSL_ROOT_DIR}/bin/${ssl_dll}" "${BUILD_DIR}/" || true
+          done
+
+          # zlib — the app now links zlib STATICALLY (x64-windows-static-md), so
+          # VeloTerminal.exe has NO runtime zlib DLL dependency. This loop is
+          # kept only as a fallback in case a bundled Qt/OpenSSL DLL pulls in a
+          # dynamic zlib; if neither source provides one, that's expected. The
+          # "Verify dependency closure" step is the real guarantee nothing is
+          # missing. (ZLIB_ROOT is the static-md dir and has no bin/*.dll.)
+          for zlib_dll in zlib1.dll zlibd1.dll; do
+            [ -n "${ZLIB_ROOT:-}" ] && [ -f "${ZLIB_ROOT}/bin/${zlib_dll}" ] && [ ! -f "${BUILD_DIR}/${zlib_dll}" ] && \
+              cp "${ZLIB_ROOT}/bin/${zlib_dll}" "${BUILD_DIR}/" || true
+            [ -f "${QT_BIN}/${zlib_dll}" ] && [ ! -f "${BUILD_DIR}/${zlib_dll}" ] && \
+              cp "${QT_BIN}/${zlib_dll}" "${BUILD_DIR}/" || true
+          done
+
+          # MSVC runtime — --compiler-runtime covers most but not all VS2022 17.x
+          # DLLs (msvcp170, vcruntime140_2, vccorlib140 are sometimes missed).
+          for vcrt_dll in \
+            vcruntime140.dll vcruntime140_1.dll vcruntime140_2.dll \
+            msvcp140.dll msvcp140_1.dll msvcp140_2.dll \
+            msvcp170.dll \
+            concrt140.dll vccorlib140.dll; do
+            SYS32="/c/Windows/System32/${vcrt_dll}"
+            [ -f "$SYS32" ] && [ ! -f "${BUILD_DIR}/${vcrt_dll}" ] && \
+              cp "$SYS32" "${BUILD_DIR}/" || true
+          done
+
+          # Qt plugin directories — whole-dir copy so we pick up every provided
+          # plugin without maintaining a per-file allowlist.
+          for plugin_dir in platforms sqldrivers imageformats iconengines styles tls \
+            multimedia texttospeech networkinformation platforminputcontexts printsupport generic; do
+            [ -d "${QT_PLUGINS}/${plugin_dir}" ] && \
+              { mkdir -p "${BUILD_DIR}/${plugin_dir}"; \
+                cp -n "${QT_PLUGINS}/${plugin_dir}/"*.dll "${BUILD_DIR}/${plugin_dir}/" 2>/dev/null || true; }
+          done
+
+          # Direct3D compiler + OpenGL SW fallback — needed on VMs / headless
+          # machines without a proper GPU driver. dxcompiler/dxil: Qt 6.6+ D3D12
+          # backend (DXC shader compiler) — on Win11 boxes without WinSDK.
+          for d3d_dll in \
+            d3dcompiler_47.dll opengl32sw.dll libEGL.dll libGLESv2.dll \
+            dxcompiler.dll dxil.dll; do
+            [ -f "${QT_BIN}/${d3d_dll}" ] && [ ! -f "${BUILD_DIR}/${d3d_dll}" ] && \
+              cp "${QT_BIN}/${d3d_dll}" "${BUILD_DIR}/" || true
+          done
+
+          # ICU — Qt 6 on Windows ships its own ICU for Unicode support.
+          for icu_dll in "${QT_BIN}"/icu*.dll; do
+            base=$(basename "$icu_dll")
+            [ -f "$icu_dll" ] && [ ! -f "${BUILD_DIR}/${base}" ] && \
+              cp "$icu_dll" "${BUILD_DIR}/" || true
+          done
+
+          # MERGE (resources/. → resources/): windeployqt has already created
+          # ${BUILD_DIR}/resources for the WebEngine paks, so a plain
+          # `cp -r resources ${BUILD_DIR}/resources` nested a second copy at
+          # resources/resources/.
+          mkdir -p "${BUILD_DIR}/resources"
+          cp -r resources/. "${BUILD_DIR}/resources/"
+          bash "${GITHUB_WORKSPACE}/.github/scripts/sync_scripts.sh" scripts "${BUILD_DIR}/scripts"
+
+          # ── Qt WebEngine runtime (KLineChart trading chart) ──────────────────
+          # MUST run AFTER the repo-resources copy above so the WebEngine .pak /
+          # icudtl.dat files merge INTO the existing resources/ dir (rather than
+          # the dir being created here and the repo copy nesting under it).
+          # Qt resolves these relative to the exe (qt.conf Prefix=.):
+          #   ./QtWebEngineProcess.exe   ./resources/*.pak + icudtl.dat
+          #   ./translations/qtwebengine_locales/*.pak
+          # Without them, constructing a QWebEngineView aborts the whole process
+          # (this is the v4.1.0 Equity-tab crash). The dependency-closure gate
+          # below only inspects DLL imports, so it cannot catch these data files —
+          # the essential-files check is extended to cover them instead.
+          if [ -f "${QT_BIN}/QtWebEngineProcess.exe" ]; then
+            cp "${QT_BIN}/QtWebEngineProcess.exe" "${BUILD_DIR}/" || true
+          else
+            echo "::warning::QtWebEngineProcess.exe not found in ${QT_BIN} — WebEngine chart will be unavailable"
+          fi
+          # Resource paks + ICU data + V8 startup snapshot live in Qt's resources/
+          # dir. Without v8_context_snapshot.bin every renderer aborts at startup
+          # (FATAL "Error loading V8 startup snapshot file") and all WebEngine
+          # surfaces stay blank (#411).
+          mkdir -p "${BUILD_DIR}/resources"
+          for pak in v8_context_snapshot.bin icudtl.dat qtwebengine_resources.pak qtwebengine_resources_100p.pak \
+            qtwebengine_resources_200p.pak qtwebengine_devtools_resources.pak; do
+            [ -f "${QT_ROOT_DIR}/resources/${pak}" ] && \
+              cp "${QT_ROOT_DIR}/resources/${pak}" "${BUILD_DIR}/resources/" || true
+          done
+          # WebEngine locale paks (NOT covered by windeployqt --no-translations).
+          if [ -d "${QT_ROOT_DIR}/translations/qtwebengine_locales" ]; then
+            mkdir -p "${BUILD_DIR}/translations/qtwebengine_locales"
+            cp -n "${QT_ROOT_DIR}/translations/qtwebengine_locales/"*.pak \
+              "${BUILD_DIR}/translations/qtwebengine_locales/" 2>/dev/null || true
+          fi
+
+          # qt.conf — pins plugin and data paths relative to the executable.
+          # Without this, Qt falls back to hardcoded build-time paths which
+          # don't exist on a clean machine and cause plugin load failures.
+          printf '[Paths]\nPrefix = .\nPlugins = .\nLibraries = .\n' > "${BUILD_DIR}/qt.conf"
+
+          # Fail early if anything essential didn't make it into the stage dir.
+          echo ""
+          echo "=== Staged Windows payload ==="
+          MISSING=0
+          for essential in \
+            "${{ env.APP_NAME }}.exe" \
+            Qt6Core.dll Qt6Gui.dll Qt6Widgets.dll Qt6Network.dll \
+            platforms/qwindows.dll sqldrivers/qsqlite.dll \
+            tls/qschannelbackend.dll; do
+            if [ ! -f "${BUILD_DIR}/${essential}" ]; then
+              echo "::error::Missing essential file: ${essential}"
+              MISSING=1
+            fi
+          done
+
+          # WebEngine runtime invariant: if we shipped the WebEngine DLL, the
+          # helper exe + ICU/resource paks MUST be present too, or the Equity
+          # tab crashes Chromium at view creation (the v4.1.0 regression). These
+          # are data files the dependency-closure gate can't see, so check here.
+          if [ -f "${BUILD_DIR}/Qt6WebEngineCore.dll" ]; then
+            WE_REQUIRED="QtWebEngineProcess.exe resources/icudtl.dat resources/qtwebengine_resources.pak"
+            # Required whenever this Qt kit ships one (Qt 6.8.3 x64 does) — its
+            # absence kills every renderer at startup (#411).
+            [ -f "${QT_ROOT_DIR}/resources/v8_context_snapshot.bin" ] && \
+              WE_REQUIRED="${WE_REQUIRED} resources/v8_context_snapshot.bin"
+            for we in ${WE_REQUIRED}; do
+              if [ ! -f "${BUILD_DIR}/${we}" ]; then
+                echo "::error::Missing WebEngine runtime file: ${we} (Equity chart would crash or stay blank)"
+                MISSING=1
+              fi
+            done
+          fi
+          [ "$MISSING" -eq 1 ] && exit 1
+          echo "=== $(find "${BUILD_DIR}" -type f | wc -l) files staged ==="
+
+      # ── Dependency-closure gate ───────────────────────────────────────────
+      # Walk the import table of the staged exe and, transitively, of every DLL
+      # we bundle; fail the build if any imported DLL is neither bundled nor
+      # provided by Windows. This is the safety net v4.1.0 lacked: that release
+      # shipped an exe importing "z.dll" with no z.dll in the payload and
+      # nothing caught it. A dependency is considered satisfied if it is in the
+      # stage dir, is an api-ms-*/ext-ms-* virtual DLL, or exists in System32
+      # (Windows ships it on every target). Anything else is a hard failure.
+      #
+      # NOTE: "exists in System32" trusts the runner to mirror end-user
+      # machines for OS DLLs. That holds for genuine Windows components; the
+      # MSVC runtime we additionally bundle ourselves. This catches the
+      # missing-our-own-dependency class of bug, which is what bit v4.1.0.
+      - name: Verify dependency closure
+        shell: pwsh
+        working-directory: fincept-qt
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildDir = Join-Path (Get-Location) 'build/Release'
+          $exe = Join-Path $buildDir 'VeloTerminal.exe'
+          if (-not (Test-Path $exe)) { Write-Host "::error::Binary not found at $exe"; exit 1 }
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsroot  = & $vswhere -latest -prerelease -property installationPath | Select-Object -First 1
+          $dumpbin = Get-ChildItem "$vsroot\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $dumpbin) { Write-Host "::error::dumpbin.exe not found under $vsroot"; exit 1 }
+
+          $system32 = Join-Path $env:WINDIR 'System32'
+          $staged   = @{}
+          Get-ChildItem -Path $buildDir -Recurse -Filter *.dll | ForEach-Object { $staged[$_.Name.ToLower()] = $true }
+
+          function Get-Deps($path) {
+            $out = & $dumpbin.FullName /dependents $path 2>$null
+            $deps = @()
+            foreach ($line in $out) {
+              $t = $line.Trim()
+              if ($t -match '(?i)^[A-Za-z0-9_\-\.]+\.dll$') { $deps += $t }
+            }
+            return $deps
+          }
+
+          $missing = New-Object System.Collections.Generic.List[string]
+          $visited = @{}
+          $queue   = New-Object System.Collections.Generic.Queue[string]
+          $queue.Enqueue($exe)
+          $visited[(Split-Path $exe -Leaf).ToLower()] = $true
+
+          while ($queue.Count -gt 0) {
+            $cur = $queue.Dequeue()
+            foreach ($dep in (Get-Deps $cur)) {
+              $low = $dep.ToLower()
+              if ($visited.ContainsKey($low)) { continue }
+              $visited[$low] = $true
+              if ($low -like 'api-ms-*' -or $low -like 'ext-ms-*') { continue }   # virtual API set
+              if ($staged.ContainsKey($low)) {
+                $queue.Enqueue((Join-Path $buildDir $dep)); continue              # bundled -> recurse into it
+              }
+              if (Test-Path (Join-Path $system32 $dep)) { continue }              # Windows-provided
+              $missing.Add($dep)
+            }
+          }
+
+          if ($missing.Count -gt 0) {
+            Write-Host "::error::Unbundled runtime dependencies (not in payload, not in System32):"
+            $missing | Sort-Object -Unique | ForEach-Object { Write-Host "::error::  missing: $_" }
+            exit 1
+          }
+          Write-Host "Dependency closure OK - every imported DLL is bundled or provided by Windows."
+
+      # ── Clean-machine smoke test ──────────────────────────────────────────
+      # The dependency-closure gate above only inspects DLL IMPORTS. It cannot
+      # see missing runtime DATA files / helper exes (QtWebEngineProcess.exe,
+      # icudtl.dat, *.pak) or runtime-loaded plugins — those abort the app only
+      # when a screen is actually opened, which is exactly how v4.1.0's Equity
+      # tab crashed. This step launches the STAGED build with Qt/VS/vcpkg
+      # stripped from PATH (so it can use ONLY its bundled runtime + System32,
+      # like an end user's clean machine) and walks every screen via
+      # --smoke-test. A crash or a non-constructing screen fails the release
+      # before it ships. The '[Smoke] >>> constructing <id>' breadcrumbs name
+      # the exact screen if it aborts the process.
+      - name: Smoke-test staged build (clean PATH, all screens)
+        shell: pwsh
+        working-directory: fincept-qt
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $buildDir = Join-Path (Get-Location) 'build/Release'
+          $exe = Join-Path $buildDir 'VeloTerminal.exe'
+          if (-not (Test-Path $exe)) { Write-Host "::error::exe not found at $exe"; exit 1 }
+
+          # Strip dev toolchains from PATH so ONLY bundled DLLs + System32 resolve
+          # (reproduces an end user's machine — the whole point of this gate).
+          $env:PATH = (($env:PATH -split ';') | Where-Object {
+            $_ -and ($_ -notmatch '(?i)\\Qt') -and ($_ -notmatch '(?i)vcpkg') -and
+            ($_ -notmatch '(?i)Microsoft Visual Studio')
+          }) -join ';'
+          # CI runners have no real GPU — force software GL and disable the
+          # Chromium GPU/sandbox so WebEngine init doesn't false-fail headless.
+          $env:QT_OPENGL = 'software'
+          $env:QTWEBENGINE_DISABLE_SANDBOX = '1'
+          $env:QTWEBENGINE_CHROMIUM_FLAGS = '--disable-gpu --no-sandbox --disable-gpu-compositing'
+
+          $out = Join-Path $buildDir 'smoke_stdout.txt'
+          $err = Join-Path $buildDir 'smoke_stderr.txt'
+          Write-Host "Launching: VeloTerminal.exe --smoke-test (clean PATH)"
+          $p = Start-Process -FilePath $exe `
+                 -ArgumentList '--smoke-test','--profile','ci-smoke' `
+                 -WorkingDirectory $buildDir -PassThru `
+                 -RedirectStandardOutput $out -RedirectStandardError $err
+          if (-not $p.WaitForExit(600000)) {
+            Write-Host "::error::Smoke test hung (>600s) — likely a blocking dialog or a stalled screen"
+            try { $p.Kill($true) } catch {}
+            Write-Host "----- stderr tail -----"
+            Get-Content $err -Tail 50 -ErrorAction SilentlyContinue
+            exit 1
+          }
+          Write-Host "----- smoke stderr -----"
+          Get-Content $err -ErrorAction SilentlyContinue | Select-Object -Last 100
+          $code = $p.ExitCode
+          Write-Host "Smoke test exit code: $code"
+          if ($code -ne 0) {
+            Write-Host "::error::Smoke test failed (exit $code) — the last '[Smoke] >>> constructing <id>' line above names the screen that crashed/failed on the bundled runtime."
+            exit 1
+          }
+          Write-Host "Smoke test passed — every screen constructed on the bundled runtime."
+
+      # ── Headless self-tests ───────────────────────────────────────────────
+      # These never ran on the release path before: the self-test loop lived
+      # only in build-cpp.yml, which is workflow_dispatch-only. They are
+      # deterministic, headless, and exercise the tool registry, feed parsing,
+      # dock layout, F&O + paper engines, portfolio monitor/replication and
+      # the arena — i.e. logic the screen-construction smoke test never
+      # reaches. The flag list is discovered from the binary rather than
+      # hand-copied here (it drifted once: main.cpp dispatched 10 flags while
+      # CI listed 9, so --selftest-live-table ran nowhere). --profile ci keeps
+      # the paper/F&O engines off any real user profile.
+      - name: Run self-tests (headless)
+        shell: bash
+        working-directory: fincept-qt
+        timeout-minutes: 25
+        run: bash ../.github/scripts/ci_app_checks.sh selftests "build/Release/${{ env.APP_NAME }}.exe" ci
+
+      # ── Generate Installer ────────────────────────────────────────────────
+      - name: Generate Installer (CPack IFW)
+        shell: bash
+        working-directory: fincept-qt/build
+        run: |
+          set -euo pipefail
+          export PATH="${QT_IFW_DIR}/bin:${PATH}"
+          command -v binarycreator || { echo "::error::binarycreator not found"; exit 1; }
+          cpack -G IFW -C ${{ env.BUILD_TYPE }} --verbose
+          ls -lh ${{ env.APP_NAME }}-*-setup* 2>/dev/null || ls -lh *.exe 2>/dev/null || true
+
+      # ── Validate installer PAYLOAD (not just the stage dir) ───────────────
+      # The smoke test above runs against build/Release — the *staged* dir,
+      # where every file exists. But CPack's install() rules decide what
+      # actually lands in the installer, and a too-narrow rule (e.g. the
+      # `*.dll`-only capture that shipped the v4.1.0 WebEngine crash) can drop
+      # files the stage dir has. Nothing re-checked the packaged output, so the
+      # regression shipped. Silently install to a temp dir and assert the
+      # runtime files the app needs are actually present in what the user gets.
+      - name: Verify installer payload (silent install + file tree)
+        shell: pwsh
+        working-directory: fincept-qt/build
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-ChildItem -Filter "${{ env.APP_NAME }}-*-windows-x64-setup.exe" |
+                   Select-Object -First 1
+          if (-not $setup) { Write-Host "::error::installer not found for payload check"; exit 1 }
+          $dest = Join-Path $env:RUNNER_TEMP 'velo-payload-check'
+          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+          Write-Host "Silent-installing $($setup.Name) -> $dest"
+          # IFW unattended install, matching the Qt IFW-documented form:
+          #   installer --root <dir> --accept-licenses --default-answer \
+          #             --confirm-command install
+          # Do NOT pass --accept-messages together with --default-answer: IFW
+          # rejects them as "mutually exclusive" and exits 1 before installing
+          # anything. --default-answer alone answers any message query with its
+          # default, which is all a clean install to an empty dir needs.
+          # controlscript.qs auto-advances the wizard pages for CLI instances.
+          #
+          # IFW's setup.exe is a *windowed* app, so its CLI output never reaches
+          # the Actions log on its own — redirect stdout/stderr to files (and add
+          # --verbose) so a failure is diagnosable instead of an opaque exit 1.
+          $outLog = Join-Path $env:RUNNER_TEMP 'ifw-install.out.log'
+          $errLog = Join-Path $env:RUNNER_TEMP 'ifw-install.err.log'
+          $p = Start-Process -FilePath $setup.FullName -PassThru -Wait `
+                 -RedirectStandardOutput $outLog -RedirectStandardError $errLog `
+                 -ArgumentList @(
+                   '--verbose',
+                   '--root', $dest,
+                   '--accept-licenses',
+                   '--default-answer', '--confirm-command',
+                   'install' )
+          Write-Host "----- installer stdout -----"
+          if (Test-Path $outLog) { Get-Content $outLog | Write-Host }
+          Write-Host "----- installer stderr -----"
+          if (Test-Path $errLog) { Get-Content $errLog | Write-Host }
+          if ($p.ExitCode -ne 0) {
+            Write-Host "::error::Silent install failed (exit $($p.ExitCode)). See installer stdout/stderr above."
+            exit 1
+          }
+          # Essential files the installed tree MUST contain. WebEngine entries
+          # are conditional: only required if the WebEngine DLL was packaged.
+          $missing = 0
+          $required = @(
+            'VeloTerminal.exe', 'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll',
+            'qt.conf', 'platforms/qwindows.dll', 'sqldrivers/qsqlite.dll'
+          )
+          if (Test-Path (Join-Path $dest 'Qt6WebEngineCore.dll')) {
+            $required += @(
+              'QtWebEngineProcess.exe',
+              'resources/icudtl.dat',
+              'resources/qtwebengine_resources.pak'
+            )
+            # 4.5.1 shipped without the V8 snapshot even though the stage dir had
+            # it (#411) — this check is what would have caught it. Require it
+            # whenever the staged tree carries one.
+            if (Test-Path 'Release/resources/v8_context_snapshot.bin') {
+              $required += 'resources/v8_context_snapshot.bin'
+            }
+          }
+          # Same failure class: yt-dlp.exe sat in the stage dir but no install()
+          # rule captured it, so installed builds had no video playback.
+          if (Test-Path 'Release/yt-dlp.exe') {
+            $required += 'yt-dlp.exe'
+          }
+          foreach ($f in $required) {
+            if (-not (Test-Path (Join-Path $dest $f))) {
+              Write-Host "::error::Installer payload missing: $f (would crash on a clean machine)"
+              $missing = 1
+            }
+          }
+          if ($missing) {
+            Write-Host "----- installed tree (top level) -----"
+            Get-ChildItem $dest | Select-Object Name | Format-Table -AutoSize
+            exit 1
+          }
+          Write-Host "Installer payload OK — all essential runtime files present in the shipped tree."
+
+      # ── Upload ────────────────────────────────────────────────────────────
+      # Narrow the glob to the installer output — the broader `*.exe` pattern
+      # would also catch the main VeloTerminal.exe binary, which we don't
+      # want to publish as a release asset (users should run the installer).
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeloTerminal-Windows-x64-installer
+          path: fincept-qt/build/VeloTerminal-*-windows-x64-setup.exe
+          retention-days: 30
+
+# ═════════════════════════════════════════════════════════════════════════════
+# JOB 2 — Linux x64 .deb (bundled Qt under /opt/velo-terminal)
+#
+# Linux ships the Flatpak (JOB 4, the main Linux package) and this .deb. The
+# AppImage, the .rpm and the Linux IFW wizard are no longer built: Fedora,
+# RHEL, Arch, openSUSE and other non-Debian users install the Flatpak. Built
+# on ubuntu-22.04 (glibc 2.35), so the .deb targets Ubuntu 22.04+ / Debian 12+
+# and derivatives; JOB 2b (verify-deb) installs and opens it on each of them.
+# ═════════════════════════════════════════════════════════════════════════════
+  build-linux:
+    name: Linux x64 .deb
+    # Manual runs: "all" and "deb" build it, "flatpak" does not. Tag pushes
+    # carry no inputs and always build everything.
+    if: inputs.only == 'all' || inputs.only == 'deb'
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: linux-x64-release-${{ env.QT_VERSION }}
+          max-size: 500M
+          # update-package-index is unset: the "Install system dependencies"
+          # step below already runs apt-get update, so this action's own
+          # update is redundant and was observed to hang the runner.
+
+      # ── System deps ───────────────────────────────────────────────────────
+      # ubuntu-22.04 ships g++ 11.4, but CMakeLists.txt enforces GCC 12.3+.
+      # No apt Qt: 22.04 ships Qt 6.2 and CMakeLists pins Qt 6.8.3 EXACT, so Qt
+      # comes from install-qt-action below. The XCB / GL / Wayland client libs
+      # let Qt's platform plugins link at build time and linuxdeploy resolve them.
+      - name: Install system dependencies
+        run: |
+          sudo add-apt-repository universe -y
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            cmake ninja-build gcc-12 g++-12 \
+            libssl-dev \
+            libgl1-mesa-dev libglu1-mesa-dev \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+            libxkbcommon-dev libxkbcommon-x11-0 \
+            libxcb-cursor0 libxcb-cursor-dev \
+            libxcb-icccm4 libxcb-icccm4-dev \
+            libxcb-image0  libxcb-image0-dev \
+            libxcb-keysyms1 libxcb-keysyms1-dev \
+            libxcb-randr0 \
+            libxcb-render-util0 libxcb-render-util0-dev \
+            libxcb-shape0-dev \
+            libxcb-sync-dev \
+            libxcb-xfixes0-dev \
+            libxcb-xinerama0 libxcb-xinerama0-dev \
+            libxcb-xkb1 libxkbcommon-x11-dev \
+            libdbus-1-dev libfontconfig1-dev libfreetype6-dev \
+            python3 python3-pip pkg-config zip \
+            wget file imagemagick
+          echo "CC=gcc-12"  >> "$GITHUB_ENV"
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
+
+      # ── Qt 6.8.3 (matches CMakeLists' Qt6 EXACT pin) ──────────────────────
+      - name: Install Qt ${{ env.QT_VERSION }}
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: linux_gcc_64
+          modules: ${{ env.QT_MODULES }}
+          cache: true
+          cache-key-prefix: qt-linux-x64-release
+
+      # ── yt-dlp (bundled for dashboard video playback) ────────────────────
+      - name: Install yt-dlp
+        run: pip install yt-dlp
+
+      # ── Linux desktop icon ────────────────────────────────────────────────
+      # The repo ships resources/fincept.ico only; the package's hicolor icons
+      # are scaled from this PNG. Runs BEFORE `cmake -B build`: CMake's own
+      # Linux install rule tests for resources/fincept.png at configure time.
+      - name: Generate Linux icon PNG
+        working-directory: fincept-qt
+        run: |
+          set -euo pipefail
+          if [ ! -f resources/fincept.png ]; then
+            if [ -f resources/icons/app_icon_256.png ]; then
+              cp resources/icons/app_icon_256.png resources/fincept.png
+            elif [ -f resources/fincept.ico ]; then
+              # ICO may hold multiple frames — [0] selects the primary/largest.
+              convert "ico:resources/fincept.ico[0]" -resize 256x256 -background none -flatten "png:resources/fincept.png"
+            else
+              # Solid-color last resort, written with a valid IDAT+CRC.
+              convert -size 256x256 xc:'#1a1a1a' "png:resources/fincept.png"
+            fi
+          fi
+          if [ ! -s resources/fincept.png ] || ! file resources/fincept.png | grep -q 'PNG image data' \
+             || ! identify resources/fincept.png >/dev/null 2>&1; then
+            echo "::error::resources/fincept.png is missing or not a valid PNG"
+            file resources/fincept.png 2>&1 || true
+            exit 1
+          fi
+          echo "Icon ready: resources/fincept.png ($(identify -format '%wx%h' resources/fincept.png))"
+
+      # ── Strip dangling Qt SQL driver plugin CMake configs (aqt workaround) ──
+      # aqtinstall ships Qt6Sql's MySQL/PSQL/ODBC/Mimer *DriverPlugin CMake
+      # target files but NOT the plugin binaries they reference, so
+      # find_package(Qt6 ... Sql) aborts at configure time. We only use SQLite.
+      # MUST run before "Configure CMake".
+      - name: Remove dangling Qt SQL driver plugin CMake configs
+        run: |
+          set -euo pipefail
+          SQL_CMAKE="${QT_ROOT_DIR}/lib/cmake/Qt6Sql"
+          if [ -d "${SQL_CMAKE}" ]; then
+            for drv in QMYSQLDriverPlugin QPSQLDriverPlugin QODBCDriverPlugin QMimerSQLDriverPlugin; do
+              rm -fv "${SQL_CMAKE}/Qt6${drv}"*.cmake || true
+            done
+          else
+            echo "::warning::${SQL_CMAKE} not found — skipping SQL plugin config cleanup"
+          fi
+
+      # ── Configure + Build ─────────────────────────────────────────────────
+      # No FINCEPT_BUILD_INSTALLER: there is no CPack/IFW installer on Linux;
+      # the .deb is assembled from the build tree below.
+      - name: Configure CMake
+        working-directory: fincept-qt
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" \
+            -DOPENSSL_ROOT_DIR=/usr \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DFINCEPT_REQUIRE_BUNDLED_YTDLP=ON
+
+      - name: Build
+        working-directory: fincept-qt
+        run: cmake --build build --config ${{ env.BUILD_TYPE }} --parallel $(nproc) -- -k 0
+
+      - name: Verify binary
+        working-directory: fincept-qt
+        run: |
+          BINARY="build/${{ env.APP_NAME }}"
+          [ -f "$BINARY" ] || { echo "::error::Binary not found"; exit 1; }
+          echo "Binary: $BINARY ($(du -sh "$BINARY" | cut -f1))"
+          file "$BINARY"
+
+      # ── Headless self-tests (build-tree binary) ───────────────────────────
+      # Before packaging, so a logic regression fails in minutes. Flags are
+      # discovered from the binary; --profile ci keeps the paper and F&O
+      # engines off any real profile (.github/scripts/ci_app_checks.sh).
+      - name: Run self-tests (headless)
+        working-directory: fincept-qt
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          export LD_LIBRARY_PATH="${QT_ROOT_DIR}/lib:${LD_LIBRARY_PATH:-}"
+          bash ../.github/scripts/ci_app_checks.sh selftests "build/${{ env.APP_NAME }}" ci
+
+      # ── Bundle Qt into build/AppDir/usr (linuxdeploy; no AppImage) ────────
+      # No distribution ships Qt 6.8 and the binary uses Qt private API (no ABI
+      # promise across minor versions), so the .deb carries its own Qt (#415).
+      # linuxdeploy + its Qt plugin are the deploy tool (as windeployqt and
+      # macdeployqt are on the other platforms): they copy the Qt libraries,
+      # plugins and WebEngine runtime the binary needs and give every ELF an
+      # $ORIGIN-relative RUNPATH. No --output, so no AppImage is produced; the
+      # tools are AppImages themselves, so APPIMAGE_EXTRACT_AND_RUN=1 runs them
+      # without FUSE. The next step checks and finishes the tree.
+      - name: Bundle Qt (linuxdeploy, directory output)
+        working-directory: fincept-qt
+        run: |
+          set -euo pipefail
+          APPDIR="build/AppDir"
+          rm -rf "${APPDIR}"
+          mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/share/applications" \
+                   "${APPDIR}/usr/share/icons/hicolor/256x256/apps"
+          install -m 755 "build/${{ env.APP_NAME }}" "${APPDIR}/usr/bin/"
+          # App resources + Python scripts beside the binary (AppPaths on Linux).
+          cp -r resources "${APPDIR}/usr/bin/resources"
+          bash "${GITHUB_WORKSPACE}/.github/scripts/sync_scripts.sh" scripts "${APPDIR}/usr/bin/scripts"
+          # linuxdeploy does not finish without a desktop entry and an icon. Only
+          # usr/ goes into the package, which installs its own copies of both.
+          install -m 644 packaging/linux/fincept-terminal.desktop \
+            "${APPDIR}/usr/share/applications/velo-terminal.desktop"
+          install -m 644 resources/fincept.png \
+            "${APPDIR}/usr/share/icons/hicolor/256x256/apps/velo-terminal.png"
+
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          wget -q https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage linuxdeploy-plugin-qt-x86_64.AppImage
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          # linuxdeploy finds its Qt plugin on PATH; the plugin finds Qt through
+          # qmake (the install-qt-action kit).
+          export PATH="${PWD}:${QT_ROOT_DIR}/bin:${PATH}"
+          export LD_LIBRARY_PATH="${QT_ROOT_DIR}/lib:${LD_LIBRARY_PATH:-}"
+          export QMAKE="${QT_ROOT_DIR}/bin/qmake"
+
+          # Only SQLite is used; the other SQL driver plugins need client
+          # libraries the runner lacks (libmimerapi.so) and fail the deploy.
+          rm -f "${QT_ROOT_DIR}/plugins/sqldrivers/"libqsql{mimer,odbc,psql,mysql}.so
+
+          # The Qt plugin deploys only the xcb platform plugin by default; up to
+          # v4.5.2 a Wayland session without XWayland then aborted at start
+          # ("no Qt platform plugin could be initialized"). These add the two
+          # wayland platform plugins and their shell/decoration/graphics plugins.
+          export EXTRA_PLATFORM_PLUGINS="libqwayland-egl.so;libqwayland-generic.so"
+          export EXTRA_QT_MODULES="waylandcompositor"
+
+          ./linuxdeploy-x86_64.AppImage --appdir "${APPDIR}" --plugin qt \
+            --desktop-file "${APPDIR}/usr/share/applications/velo-terminal.desktop" \
+            --icon-file "${APPDIR}/usr/share/icons/hicolor/256x256/apps/velo-terminal.png"
+
+      # ── Stage and check the package tree (#415) ───────────────────────────
+      #   /opt/velo-terminal/      the bundle (bin/ lib/ plugins/ libexec/ resources/ ...)
+      #   /usr/bin/velo-terminal   symlink to bin/VeloTerminal — no wrapper, no
+      #       LD_LIBRARY_PATH: libraries resolve through each ELF's $ORIGIN RUNPATH and plugins
+      #       through bin/qt.conf, so nothing leaks into the managed Python, yt-dlp or the other
+      #       programs the terminal starts
+      #   /usr/share/{applications,metainfo,icons/hicolor/<n>x<n>/apps,doc,lintian/overrides}
+      # Not /opt/fincept-terminal, /usr/bin/fincept-terminal or fincept-terminal.desktop: those
+      # are the private build's "fincept-terminal" package, which installs side by side.
+      #
+      # Host-integration libraries — the C++ runtime, OpenSSL, NSS, GLib/GTK, X11/xcb,
+      # Wayland/GL, D-Bus, fontconfig, ALSA/Pulse — come from the system, never the bundle:
+      # a copy from this 22.04 runner breaks newer systems' Mesa / GTK / NSS modules loaded into
+      # the same process, NSS loads libsoftokn3 by path, and the system's OpenSSL pair gets
+      # security updates (#352: a bundled libcrypto next to the system libssl broke all TLS).
+      # Qt's own libraries (and ICU, FFmpeg) stay bundled.
+      #
+      # Fails on: a missing runtime piece, an ELF that does not resolve with LD_LIBRARY_PATH
+      # unset, a Qt library or a RUNPATH from outside the bundle, a host library no distro
+      # package owns, a glibc / libstdc++ floor above Ubuntu 22.04 / Debian 12.
+      # Writes build/pkg-depends.txt from the bundle's DIRECT host needs.
+      - name: Stage package tree
+        working-directory: fincept-qt
+        run: |
+          set -euo pipefail
+          PREFIX="/opt/velo-terminal"
+          LAUNCHER="velo-terminal"
+          ROOT="${PWD}/build/pkg-root"
+          DEST="${ROOT}${PREFIX}"
+          die() { echo "::error::$*"; exit 1; }
+          rm -rf "${ROOT}"
+          mkdir -p "${DEST}" "${ROOT}/usr/bin"
+          cp -a build/AppDir/usr/. "${DEST}/"
+          # linuxdeploy's copies; the package installs its own below.
+          rm -rf "${DEST}/share/applications" "${DEST}/share/icons" "${DEST}/share/metainfo"
+
+          # Host-integration libraries back to the system (see above). Only copies
+          # linuxdeploy took from this runner: a name the Qt kit ships stays.
+          for lib in "${DEST}"/lib/*.so*; do
+            name="$(basename "${lib}")"
+            [ -e "${QT_ROOT_DIR}/lib/${name}" ] && continue
+            case "${name}" in
+              libstdc++.so.*|libgcc_s.so.*|libssl.so.*|libcrypto.so.*|\
+              libnss3.so|libnssutil3.so|libsmime3.so|libssl3.so|libnspr4.so|libplc4.so|libplds4.so|\
+              libsoftokn3.so|libfreebl*.so|libnssckbi.so|\
+              libglib-2.0.so.*|libgobject-2.0.so.*|libgio-2.0.so.*|libgmodule-2.0.so.*|libgthread-2.0.so.*|\
+              libgtk-3.so.*|libgdk-3.so.*|libgdk_pixbuf-2.0.so.*|libpango*-1.0.so.*|libcairo*.so.*|\
+              libatk*.so.*|libatspi.so.*|libharfbuzz*.so.*|\
+              libX*.so.*|libxcb*.so.*|libxkbcommon*.so.*|libwayland-*.so.*|libdrm*.so.*|libgbm.so.*|\
+              libEGL*.so.*|libGL*.so.*|libOpenGL.so.*|\
+              libdbus-1.so.*|libsystemd.so.*|libudev.so.*|libfontconfig.so.*|libfreetype.so.*|\
+              libexpat.so.*|libz.so.*|libasound.so.*|libpulse*.so*)
+                echo "from the system, not bundled: ${name}"
+                rm -f "${lib}" ;;
+            esac
+          done
+          # No caches, VCS or OS litter in the package.
+          find "${DEST}" \( -name __pycache__ -o -name .pytest_cache \) -prune -exec rm -rf {} +
+          find "${DEST}" -type f \( -name '*.pyc' -o -name '.git*' -o -name .DS_Store -o -name Thumbs.db \) -delete
+
+          # Qt WebEngine data next to what linuxdeploy copied (resources/*.pak,
+          # icudtl.dat, v8_context_snapshot.bin, locales). Without the V8 snapshot
+          # every renderer aborts and all web views stay blank (#411).
+          if [ -e "${DEST}/lib/libQt6WebEngineCore.so.6" ]; then
+            mkdir -p "${DEST}/resources" "${DEST}/translations/qtwebengine_locales"
+            for f in "${QT_ROOT_DIR}"/resources/*; do
+              [ -e "${DEST}/resources/$(basename "${f}")" ] || cp -a "${f}" "${DEST}/resources/"
+            done
+            [ ! -d "${QT_ROOT_DIR}/translations/qtwebengine_locales" ] \
+              || cp -an "${QT_ROOT_DIR}/translations/qtwebengine_locales/." "${DEST}/translations/qtwebengine_locales/"
+          fi
+
+          install -m 755 build/yt-dlp "${DEST}/bin/yt-dlp"   # private copy, never on $PATH (#415)
+          # Complete uninstaller (package + the user's data, on request).
+          install -m 755 packaging/uninstall/uninstall.sh "${DEST}/uninstall.sh"
+          install -D -m 644 packaging/linux/deb/apparmor-profile "${DEST}/share/apparmor/${LAUNCHER}"
+          # Absolute target: the link crosses top-level directories (Debian policy 10.5).
+          ln -s "${PREFIX}/bin/VeloTerminal" "${ROOT}/usr/bin/${LAUNCHER}"
+
+          # Desktop entry under the edition's desktop id (the Wayland app_id), Exec
+          # absolute — a bare name would run whatever $PATH finds first.
+          install -d -m 755 "${ROOT}/usr/share/applications" "${ROOT}/usr/share/metainfo"
+          sed "s|^Exec=.*|Exec=${PREFIX}/bin/VeloTerminal|" packaging/linux/fincept-terminal.desktop \
+            >"${ROOT}/usr/share/applications/${LAUNCHER}.desktop"
+          grep -qx "Exec=${PREFIX}/bin/VeloTerminal" "${ROOT}/usr/share/applications/${LAUNCHER}.desktop" \
+            || die "the desktop entry's Exec line was not pointed at ${PREFIX}/bin/VeloTerminal"
+          # AppStream file named after its component id; the command on $PATH is the launcher.
+          sed "s|<binary>VeloTerminal</binary>|<binary>${LAUNCHER}</binary>|" \
+            packaging/linux/fincept-terminal.appdata.xml \
+            >"${ROOT}/usr/share/metainfo/com.velo.Terminal.metainfo.xml"
+          for s in 16 24 32 48 64 128 256; do
+            install -d -m 755 "${ROOT}/usr/share/icons/hicolor/${s}x${s}/apps"
+            convert resources/fincept.png -resize "${s}x${s}" -background none -gravity center \
+              -extent "${s}x${s}" "png:${ROOT}/usr/share/icons/hicolor/${s}x${s}/apps/${LAUNCHER}.png"
+          done
+
+          # Docs: copyright (the project's AGPL text) and a changelog (native package).
+          VERSION=$(grep -Po 'project\(VeloTerminal VERSION \K[0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt)
+          [ -n "${VERSION}" ] || die "could not parse project VERSION from CMakeLists.txt"
+          DOC="${ROOT}/usr/share/doc/${LAUNCHER}"
+          install -d -m 755 "${DOC}"
+          {
+            echo "Velo Terminal (${LAUNCHER})"
+            echo "Original software copyright (C) Fincept Corporation"
+            echo "Velo Terminal rebrand, 2 December 2026."
+            echo "Source: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}"
+            echo
+            echo "Licensed under the GNU Affero General Public License, version 3 or later"
+            echo "(full text below). Bundled third-party components keep their own licences:"
+            echo "Qt 6 (LGPL-3, /usr/share/common-licenses/LGPL-3), Chromium via Qt WebEngine"
+            echo "(BSD-style and others, see ${PREFIX}/share/doc) and yt-dlp (Unlicense)."
+            echo
+            cat ../LICENSE
+          } >"${DOC}/copyright"
+          printf '%s (%s) stable; urgency=medium\n\n  * Release %s; built from the repository checkout.\n\n -- %s <%s@users.noreply.github.com>  %s\n' \
+            "${LAUNCHER}" "${VERSION}" "${VERSION}" "${GITHUB_REPOSITORY_OWNER}" "${GITHUB_REPOSITORY_OWNER}" "$(git log -1 --format=%cD)" | gzip -9n >"${DOC}/changelog.gz"
+          install -D -m 644 packaging/linux/deb/lintian-overrides "${ROOT}/usr/share/lintian/overrides/${LAUNCHER}"
+
+          # Modes: 0755 dirs and executables, 0644 everything else (shared
+          # libraries too); nothing setuid or world-writable. Owner root:root
+          # comes from dpkg-deb --root-owner-group.
+          find "${ROOT}" -type d -exec chmod 755 {} +
+          find "${ROOT}" -type f -perm /111 -exec chmod 755 {} +
+          find "${ROOT}" -type f ! -perm /111 -exec chmod 644 {} +
+          find "${ROOT}" -type f \( -name '*.so' -o -name '*.so.*' \) -exec chmod 644 {} +
+
+          # ── Runtime pieces loaded by path (ldd cannot see them) ────────────
+          REQUIRED="bin/VeloTerminal bin/qt.conf bin/yt-dlp bin/resources bin/scripts
+                    bin/resources/requirements-numpy2.txt uninstall.sh share/apparmor/${LAUNCHER}
+                    plugins/platforms/libqxcb.so plugins/sqldrivers/libqsqlite.so plugins/tls/libqopensslbackend.so
+                    plugins/platforms/libqwayland-egl.so plugins/platforms/libqwayland-generic.so
+                    plugins/wayland-shell-integration/libxdg-shell.so lib/libQt6WaylandClient.so.6"
+          if [ -e "${DEST}/lib/libQt6WebEngineCore.so.6" ]; then
+            REQUIRED="${REQUIRED} libexec/QtWebEngineProcess resources/icudtl.dat resources/qtwebengine_resources.pak"
+            [ -f "${QT_ROOT_DIR}/resources/v8_context_snapshot.bin" ] && REQUIRED="${REQUIRED} resources/v8_context_snapshot.bin"
+          fi
+          for req in ${REQUIRED}; do
+            [ -e "${DEST}/${req}" ] || die "package tree is missing ${PREFIX}/${req}"
+          done
+          for dir in wayland-decoration-client wayland-graphics-integration-client wayland-shell-integration; do
+            [ -n "$(ls -A "${DEST}/plugins/${dir}" 2>/dev/null)" ] || die "${PREFIX}/plugins/${dir}/ is missing or empty — no Wayland without XWayland"
+          done
+          for x in bin/VeloTerminal bin/yt-dlp libexec/QtWebEngineProcess; do
+            [ ! -e "${DEST}/${x}" ] || [ -x "${DEST}/${x}" ] || die "${PREFIX}/${x} is not executable"
+          done
+          grep -q '^Prefix' "${DEST}/bin/qt.conf" || die "bin/qt.conf has no Prefix: Qt would look for plugins in the build machine's paths"
+          echo "qt.conf: $(tr '\n' ' ' <"${DEST}/bin/qt.conf")"
+          # #352: OpenSSL is one pair, from the system — both or neither bundled.
+          if [ -e "${DEST}/lib/libssl.so.3" ] || [ -e "${DEST}/lib/libcrypto.so.3" ]; then
+            die "a bundled OpenSSL library is left in ${PREFIX}/lib — the TLS pair must come from the system (#352)"
+          fi
+
+          # ── Library closure and Depends ────────────────────────────────────
+          WORK="$(mktemp -d)"
+          : >"${WORK}/direct"; : >"${WORK}/missing"; : >"${WORK}/leaks"; : >"${WORK}/glibc"; : >"${WORK}/glibcxx"
+          elf_count=0
+          while IFS= read -r -d '' f; do
+            [ "$(head -c 4 "${f}" | od -An -tx1 | tr -d ' \n')" = "7f454c46" ] || continue
+            elf_count=$((elf_count + 1))
+            rel="${f#"${ROOT}"}"
+            vers="$(readelf -V --wide "${f}" 2>/dev/null || true)"
+            printf '%s\n' "${vers}" | { grep -oE 'Name: GLIBC_[0-9]+(\.[0-9]+)+' || true; } | sed 's/^Name: GLIBC_//' >>"${WORK}/glibc"
+            printf '%s\n' "${vers}" | { grep -oE 'Name: GLIBCXX_[0-9]+(\.[0-9]+)+' || true; } | sed 's/^Name: GLIBCXX_//' >>"${WORK}/glibcxx"
+            dyn="$(readelf -d "${f}" 2>/dev/null || true)"
+            rpath="$(printf '%s\n' "${dyn}" | sed -n 's/.*(\(RPATH\|RUNPATH\)).*\[\(.*\)\]/\1=\2/p')"
+            case "${rpath}" in
+              *"${QT_ROOT_DIR}"*|*/home/*|*/tmp/*) echo "RUNPATH ${rpath} (${rel})" >>"${WORK}/leaks" ;;
+            esac
+            needed="$(printf '%s\n' "${dyn}" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p')"
+            ldd_out="$(env -u LD_LIBRARY_PATH ldd "${f}" 2>&1 || true)"
+            printf '%s\n' "${ldd_out}" | { grep 'not found' || true; } | sed "s|^|${rel}: |" >>"${WORK}/missing"
+            while read -r soname arrow path _; do
+              [ "${arrow}" = "=>" ] || continue
+              [ "${path}" != "not" ] || continue
+              real="$(readlink -f "${path}")"
+              case "${real}" in "${DEST}"/*) continue ;; esac
+              case "${soname}" in libQt6*) echo "${soname} -> ${real} (${rel})" >>"${WORK}/leaks" ;; esac
+              # Direct needs only: a system library's own dependencies are its package's business.
+              case $'\n'"${needed}"$'\n' in *$'\n'"${soname}"$'\n'*) echo "${path}" >>"${WORK}/direct" ;; esac
+            done <<<"${ldd_out}"
+          done < <(find "${DEST}" -type f -print0)
+          [ "${elf_count}" -gt 0 ] || die "no ELF files found under ${DEST}"
+          if [ -s "${WORK}/missing" ]; then sort -u "${WORK}/missing"; die "unresolved libraries in the package tree (above)"; fi
+          if [ -s "${WORK}/leaks" ]; then sort -u "${WORK}/leaks"; die "Qt libraries or RUNPATHs point outside the package (above)"; fi
+
+          # Owning package of a host library; dpkg records /lib and /usr/lib (usrmerge).
+          owner_pkg() {
+            local p c pkg
+            for p in "$1" "$(readlink -f "$1")"; do
+              for c in "${p}" "/usr${p}" "${p#/usr}"; do
+                pkg="$(dpkg-query -S "${c}" 2>/dev/null | awk -F': ' '!/^diversion/ { split($1, a, ":"); print a[1]; exit }')" || true
+                if [ -n "${pkg}" ]; then echo "${pkg}"; return 0; fi
+              done
+            done
+            return 1
+          }
+          : >"${WORK}/pkgs"
+          while read -r lib; do
+            pkg="$(owner_pkg "${lib}")" || die "host library ${lib} belongs to no distro package — users would not have it"
+            echo "${pkg}" >>"${WORK}/pkgs"
+            echo "  host: ${lib} (${pkg})"
+          done < <(sort -u "${WORK}/direct")
+
+          # Floors: libc6 from the newest GLIBC symbol any shipped ELF needs; the
+          # C++ runtime from GLIBCXX (3.4.30 = GCC 12, Ubuntu 22.04 / Debian 12).
+          GLIBC_MIN="$(sort -V -u "${WORK}/glibc" | tail -n 1)"
+          [ -n "${GLIBC_MIN}" ] || die "could not determine the minimum glibc version"
+          [ "$(printf '2.35\n%s\n' "${GLIBC_MIN}" | sort -V | tail -n 1)" = 2.35 ] \
+            || die "the package needs glibc ${GLIBC_MIN}, above Ubuntu 22.04's 2.35"
+          GLIBCXX_MIN="$(sort -V -u "${WORK}/glibcxx" | tail -n 1)"
+          [ -z "${GLIBCXX_MIN}" ] || [ "$(printf '3.4.30\n%s\n' "${GLIBCXX_MIN}" | sort -V | tail -n 1)" = 3.4.30 ] \
+            || die "the package needs GLIBCXX_${GLIBCXX_MIN}, above GCC 12's 3.4.30 (Ubuntu 22.04 / Debian 12)"
+          # Ubuntu 24.04+ / Debian 13 renamed these for 64-bit time_t (…t64); list both.
+          t64() {
+            case "$1" in
+              libasound2|libatk-bridge2.0-0|libatk1.0-0|libatspi2.0-0|libcups2|libcurl4|libglib2.0-0|\
+              libgnutls30|libgtk-3-0|libpng16-16|libssl3|libnettle8|libhogweed6|libelf1|libevent-2.1-7)
+                echo "$1t64 | $1" ;;
+              libstdc++6) echo "libstdc++6 (>= 12)" ;;
+              *) echo "$1" ;;
+            esac
+          }
+          {
+            echo "libc6 (>= ${GLIBC_MIN})"
+            # Not visible to ldd: the TLS trust store, fonts, opening links / files.
+            printf '%s\n' ca-certificates fontconfig xdg-utils
+            sort -u "${WORK}/pkgs" | { grep -vx 'libc6' || true; } | while read -r p; do t64 "${p}"; done
+          } | awk '!seen[$0]++' | paste -sd ',' - | sed 's/,/, /g' >build/pkg-depends.txt
+          if [ -e "${DEST}/lib/libQt6WebEngineCore.so.6" ]; then
+            grep -q 'libnss3' build/pkg-depends.txt || die "Qt WebEngine is bundled but libnss3 is not in Depends"
+          fi
+          rm -rf "${WORK}"
+          echo "Staged ${PREFIX}: ${elf_count} ELF files, all resolved (Qt from the package only)"
+          echo "Depends: $(cat build/pkg-depends.txt)"
+
+      # ── Build the .deb ────────────────────────────────────────────────────
+      # Package velo-terminal (CMakeLists.txt "Edition identity"):
+      # the private build's package is fincept-terminal, and the two install
+      # side by side (no shared path, no Conflicts/Replaces between them).
+      - name: Build .deb package
+        working-directory: fincept-qt
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -Po 'project\(VeloTerminal VERSION \K[0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt)
+          DEB_ROOT="build/pkg-root"
+          OUT="build/VeloTerminal-${VERSION}-linux-x64.deb"
+          rm -rf "${DEB_ROOT}/DEBIAN"
+          install -d -m 755 "${DEB_ROOT}/DEBIAN"
+          install -m 755 packaging/linux/deb/postinst packaging/linux/deb/postrm "${DEB_ROOT}/DEBIAN/"
+          ( cd "${DEB_ROOT}" && find . -path ./DEBIAN -prune -o -type f -printf '%P\0' | LC_ALL=C sort -z \
+              | xargs -0 md5sum ) >"${DEB_ROOT}/DEBIAN/md5sums"
+          INSTALLED_SIZE="$(du -sk --apparent-size --exclude=DEBIAN "${DEB_ROOT}" | cut -f1)"
+          {
+            echo "Package: velo-terminal"
+            echo "Version: ${VERSION}"
+            echo "Architecture: amd64"
+            echo "Maintainer: ${GITHUB_REPOSITORY_OWNER} <${GITHUB_REPOSITORY_OWNER}@users.noreply.github.com>"
+            echo "Installed-Size: ${INSTALLED_SIZE}"
+            echo "Depends: $(cat build/pkg-depends.txt)"
+            # PortAudio: voice input (the sounddevice wheel does not bundle it on
+            # Linux). pkexec: the in-app updater asks for the password with it.
+            # curl: the Python setup's fallback download of uv.
+            echo "Recommends: libportaudio2, pkexec | policykit-1, curl"
+            echo "Suggests: espeak-ng"
+            echo "Section: misc"
+            echo "Priority: optional"
+            echo "Homepage: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+            echo "Description: Professional financial intelligence terminal"
+            echo " Native C++20 desktop terminal with real-time market data, AI analytics,"
+            echo " multi-broker trading, portfolio management and 1300+ Python analytics"
+            echo " scripts. Qt 6.8 is bundled under /opt/velo-terminal."
+          } >"${DEB_ROOT}/DEBIAN/control"
+          chmod 644 "${DEB_ROOT}/DEBIAN/control" "${DEB_ROOT}/DEBIAN/md5sums"
+          cat "${DEB_ROOT}/DEBIAN/control"
+          dpkg-deb --build --root-owner-group -Zxz "${DEB_ROOT}" "${OUT}"
+          dpkg-deb --info "${OUT}" >/dev/null
+          echo "Built: ${OUT} ($(du -sh "${OUT}" | cut -f1))"
+
+      # ── Upload ────────────────────────────────────────────────────────────
+      # Versioned package artifact.
+      # (generate_updates_manifest.py, key linux-x64-deb).
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeloTerminal-Linux-x64-installer
+          path: fincept-qt/build/VeloTerminal-*-linux-x64.deb
+          if-no-files-found: error
+          retention-days: 30
+
+# ═════════════════════════════════════════════════════════════════════════════
+# JOB 2b — the .deb, installed and opened the way users do
+#
+# Each leg starts from a clean base and, as root: installs the .deb with
+# apt-get --no-install-recommends (proves Depends resolve and suffice), runs
+# ldd over every ELF in the package with LD_LIBRARY_PATH unset, checks
+# ownership / modes / launcher / desktop entry / icons, then — as a
+# non-root user with a fresh HOME — opens it: the first start from the
+# desktop entry's Exec (setup screen), the screen walk (--smoke-test) on
+# X11 (Xvfb, QT_QPA_PLATFORM=xcb) and on Wayland (headless weston,
+# QT_QPA_PLATFORM=wayland, plus a start with no X at all), and scans the
+# output and fincept.log for start-up errors. Finally apt-get remove + purge
+# must leave nothing outside the user's home.
+#
+#   containers  docker on the runner (QtWebEngine's sandbox cannot create user
+#               namespaces in a container, so it is disabled there, explicitly)
+#   host        the ubuntu-24.04 runner itself with AppArmor's unprivileged-
+#               userns restriction ON, as on an Ubuntu 24.04 desktop: proves
+#               the package's AppArmor profile and runs with the sandbox ENABLED
+#
+# Wayland checks are NON-BLOCKING until their first green run on a hosted
+# runner (weston in containers is unvalidated): then set WAYLAND_SEVERITY to
+# error. Everything else is blocking. The Python essentials install needs a
+# click on the setup screen, so it is not exercised here.
+# ═════════════════════════════════════════════════════════════════════════════
+  verify-deb:
+    name: .deb on ${{ matrix.base }}
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - base: ubuntu:22.04
+          - base: debian:12
+          - base: ubuntu:24.04
+            selftests: true
+          - base: debian:13
+            lint: true
+          - base: ubuntu:26.04
+          - base: host
+    env:
+      BASE: ${{ matrix.base }}
+      SELFTESTS: ${{ matrix.selftests && '1' || '0' }}
+      WAYLAND_SEVERITY: warning
+
+    steps:
+      - name: Checkout the shared self-test runner
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts/ci_app_checks.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Download the .deb
+        uses: actions/download-artifact@v4
+        with:
+          name: VeloTerminal-Linux-x64-installer
+          path: deb
+
+      - name: Install, open and remove the .deb
+        run: |
+          set -euo pipefail
+          DEB_NAME="$(cd deb && ls VeloTerminal-*-linux-x64.deb)"
+          cat >"${RUNNER_TEMP}/deb-check.sh" <<'CHECK'
+          #!/bin/bash
+          # Runs as root: in a clean container (MODE=container) or on the runner (MODE=host).
+          set -uo pipefail
+          PKG=velo-terminal
+          PREFIX=/opt/velo-terminal
+          BIN=/usr/bin/velo-terminal
+          LOGS=/tmp/deb-check
+          FAIL=0
+          export DEBIAN_FRONTEND=noninteractive
+          fail() { echo "::error title=.deb on ${BASE}::$*"; FAIL=1; }
+          warn() { echo "::warning title=.deb on ${BASE}::$*"; }
+          report() { if [ "$1" = warning ]; then warn "$2"; else fail "$2"; fi; }
+          rm -rf "${LOGS}"; mkdir -p "${LOGS}"
+          # Start-up errors that fail a run: platform plugin, TLS backend, WebEngine
+          # sandbox / zygote / ICU / resources, SQLite driver, format-string bugs,
+          # Python-setup path errors, any FATAL / CRITICAL.
+          BAD_RE='Could not load the Qt platform plugin|no Qt platform plugin could be initialized|Failed to load libssl|Failed to load libcrypto|No functional TLS backend|TLS initialization failed|QSslSocket: cannot resolve|Incompatible version of OpenSSL|No usable sandbox|zygote_host_impl|Failed to move to new namespace|sandbox_linux|Running as root without --no-sandbox|ICU data not found|Invalid file descriptor to ICU data|WebEngine resources not found|Error loading V8 startup snapshot|locales directory not found|Could not find QtWebEngineProcess|QSQLITE driver not loaded|Driver not loaded|QString::arg: Argument missing|Requirements file not found|musl libc detected|\bFATAL\b|\bCRITICAL\b'
+
+          echo "::group::apt-get install ./$(basename "${DEB}") (Depends only, no Recommends)"
+          apt-get update -qq || { fail "apt-get update failed"; exit 1; }
+          if ! apt-get install -y --no-install-recommends "${DEB}"; then
+            fail "apt-get install failed: the package's Depends do not resolve on ${BASE}"; exit 1
+          fi
+          dpkg-query -W -f='${Package} ${Version} ${Installed-Size} KiB\nDepends: ${Depends}\n' "${PKG}"
+          echo "::endgroup::"
+
+          echo "::group::Package contents, ownership and modes"
+          [ "$(readlink -f "${BIN}")" = "${PREFIX}/bin/VeloTerminal" ] || fail "${BIN} does not resolve to ${PREFIX}/bin/VeloTerminal"
+          LIST="$(dpkg-query -L "${PKG}")"
+          if printf '%s\n' "${LIST}" | grep -E '^/opt/fincept-terminal(/|$)|^/usr/bin/fincept-terminal$|/fincept-terminal\.(desktop|appdata\.xml|png)$'; then
+            fail "the package includes an upstream install path"
+          fi
+          if printf '%s\n' "${LIST}" | grep -x /usr/bin/yt-dlp; then fail "the package ships /usr/bin/yt-dlp, which collides with the distro's yt-dlp (#415)"; fi
+          bad="$(find "${PREFIX}" /usr/share/applications/${PKG}.desktop /usr/share/icons/hicolor/*/apps/${PKG}.png \
+                   \( ! -type l -perm -0002 \) -o -perm /6000 -o ! -user root -o ! -group root 2>/dev/null | head -n 20)"
+          [ -z "${bad}" ] || fail "world-writable, setuid/setgid or not root:root: ${bad}"
+          for x in bin/VeloTerminal bin/yt-dlp libexec/QtWebEngineProcess; do
+            [ -x "${PREFIX}/${x}" ] || fail "${PREFIX}/${x} is missing or not executable"
+          done
+          DESKTOP="/usr/share/applications/${PKG}.desktop"
+          EXEC="$(sed -n 's/^Exec=//p' "${DESKTOP}" | head -n 1)"
+          case "${EXEC}" in /*) [ -x "${EXEC%% *}" ] || fail "desktop Exec ${EXEC} is not executable" ;; *) fail "desktop Exec '${EXEC}' is not an absolute path" ;; esac
+          ICON="$(sed -n 's/^Icon=//p' "${DESKTOP}" | head -n 1)"
+          for s in 16 24 32 48 64 128 256; do
+            [ -f "/usr/share/icons/hicolor/${s}x${s}/apps/${ICON}.png" ] || fail "icon ${s}x${s}/apps/${ICON}.png is missing"
+          done
+          [ -f /usr/share/metainfo/com.velo.Terminal.metainfo.xml ] || fail "AppStream metainfo is missing"
+          echo "::endgroup::"
+
+          echo "::group::Every ELF resolves on ${BASE} with LD_LIBRARY_PATH unset"
+          n=0
+          while IFS= read -r -d '' f; do
+            [ "$(head -c 4 "${f}" | od -An -tx1 | tr -d ' \n')" = 7f454c46 ] || continue
+            n=$((n + 1))
+            out="$(env -u LD_LIBRARY_PATH ldd "${f}" 2>&1)"
+            printf '%s\n' "${out}" | grep 'not found' | sed "s|^|${f}: |" >>"${LOGS}/ldd-missing"
+            printf '%s\n' "${out}" | grep -E '^[[:space:]]*libQt6[^ ]* => ' | grep -v "=> ${PREFIX}/" | sed "s|^|${f}: |" >>"${LOGS}/qt-leak"
+          done < <(find "${PREFIX}" -type f -print0)
+          echo "${n} ELF files checked"
+          if [ -s "${LOGS}/ldd-missing" ]; then sort -u "${LOGS}/ldd-missing" | head -n 50; fail "unresolved libraries or symbol versions on ${BASE} (above)"; fi
+          if [ -s "${LOGS}/qt-leak" ]; then sort -u "${LOGS}/qt-leak" | head -n 20; fail "Qt libraries resolve from outside ${PREFIX}"; fi
+          echo "::endgroup::"
+
+          echo "::group::Test tools and a fresh non-root user (installed after the checks above)"
+          TOOLS="xvfb weston dbus"
+          # Newer bases split dbus-run-session's session config out of "dbus".
+          for p in dbus-session-bus-common dbus-daemon; do
+            apt-cache show "${p}" >/dev/null 2>&1 && TOOLS="${TOOLS} ${p}"
+          done
+          apt-get install -y -qq --no-install-recommends ${TOOLS} >/dev/null || { fail "could not install the test tools (${TOOLS})"; exit 1; }
+          # A plain X server for every X11 run (owned by root, so kill_tester leaves it up).
+          install -d -m 1777 /tmp/.X11-unix
+          Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp -ac >"${LOGS}/xvfb.log" 2>&1 &
+          XVFB_PID=$!
+          for _ in $(seq 1 30); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.5; done
+          [ -S /tmp/.X11-unix/X99 ] || { cat "${LOGS}/xvfb.log"; fail "Xvfb did not start"; exit 1; }
+          dbus-uuidgen --ensure=/etc/machine-id >/dev/null 2>&1 || true
+          dbus-uuidgen --ensure >/dev/null 2>&1 || true
+          id tester >/dev/null 2>&1 || useradd -m -s /bin/bash tester
+          TUID="$(id -u tester)"
+          XRT=/tmp/xdg-tester
+          rm -rf "${XRT}"; install -d -m 700 -o tester -g tester "${XRT}"
+          install -m 644 "${CI_CHECKS}" /tmp/ci_app_checks.sh
+          # GPU-less CI; in a container the Chromium sandbox cannot create user
+          # namespaces, so it is disabled there (the host leg runs it enabled).
+          APP_ENV=(QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu)
+          [ "${MODE}" = host ] || APP_ENV+=(QTWEBENGINE_DISABLE_SANDBOX=1)
+          as_tester() {
+            runuser -u tester -- env -i HOME=/home/tester USER=tester LOGNAME=tester SHELL=/bin/bash \
+              PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="${XRT}" "${APP_ENV[@]}" "$@"
+          }
+          kill_tester() {
+            local d
+            for d in /proc/[0-9]*; do
+              [ "$(stat -c %u "${d}" 2>/dev/null)" = "${TUID}" ] && kill -KILL "${d#/proc/}" 2>/dev/null
+            done
+            sleep 1
+          }
+          app_log() { find /home/tester -path "*/profiles/$1/logs/fincept.log" 2>/dev/null | head -n 1; }
+          # $1 severity, $2 label, $3 profile ("" = the only log), $4 platform, $5 program output.
+          check_run() {
+            local sev="$1" label="$2" log hits
+            if [ -n "$3" ]; then log="$(app_log "$3")"; else log="$(find /home/tester -name fincept.log 2>/dev/null | head -n 1)"; fi
+            if [ -z "${log}" ]; then report "${sev}" "${label}: no fincept.log was written — the terminal did not start"; return; fi
+            grep -aq "Qt platform: $4" "${log}" || report "${sev}" "${label}: fincept.log does not report 'Qt platform: $4'"
+            grep -aq 'Velo Terminal starting .*tls=openssl' "${log}" \
+              || report "${sev}" "${label}: TLS backend is not OpenSSL ($(grep -a 'Velo Terminal starting' "${log}" | tail -n 1))"
+            hits="$(grep -ahE "${BAD_RE}" "$5" "${log}" | head -n 20)"
+            if [ -n "${hits}" ]; then printf '%s\n' "${hits}"; report "${sev}" "${label}: start-up errors in the output or fincept.log (above)"; fi
+          }
+          as_tester "${PREFIX}/bin/yt-dlp" --version || fail "the bundled yt-dlp does not run"
+          echo "::endgroup::"
+
+          if [ "${MODE}" = host ]; then
+            echo "::group::AppArmor: unprivileged user namespaces restricted, as on Ubuntu 24.04 desktops"
+            if [ -w /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+              echo 1 >/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+              echo "kernel.apparmor_restrict_unprivileged_userns=1"
+            else
+              warn "this kernel has no userns restriction: the AppArmor profile is not exercised"
+            fi
+            if [ -e /sys/kernel/security/apparmor/profiles ]; then
+              grep "^${PKG}" /sys/kernel/security/apparmor/profiles || fail "the package's AppArmor profile is not loaded after install (postinst)"
+            fi
+            echo "::endgroup::"
+          fi
+
+          echo "::group::First start from the desktop entry (X11, fresh HOME: setup screen expected)"
+          as_tester env DISPLAY=:99 QT_QPA_PLATFORM=xcb dbus-run-session -- \
+            timeout -s TERM -k 10 45 ${EXEC} >"${LOGS}/first.out" 2>&1
+          st=$?
+          tail -n 60 "${LOGS}/first.out"
+          kill_tester
+          [ "${st}" -eq 124 ] || fail "first start: the terminal exited after less than 45 s (status ${st}) instead of showing the setup screen"
+          grep -aq 'showing setup screen' "$(find /home/tester -name fincept.log | head -n 1)" 2>/dev/null \
+            || fail "first start: fincept.log does not say the setup screen was shown"
+          check_run error "first start (X11)" "" xcb "${LOGS}/first.out"
+          echo "::endgroup::"
+
+          echo "::group::Screen walk on X11 (Xvfb, QT_QPA_PLATFORM=xcb)"
+          # Samples the environment of every process the terminal starts: no
+          # library or plugin path may reach them (they would break the managed
+          # Python and other programs), and records the WebEngine processes.
+          ( while :; do
+              for d in /proc/[0-9]*; do
+                [ "$(stat -c %u "${d}" 2>/dev/null)" = "${TUID}" ] || continue
+                cmd="$(tr '\0' ' ' <"${d}/cmdline" 2>/dev/null | cut -c1-160)"
+                case "${cmd}" in *QtWebEngineProcess*) echo "${cmd}" >>"${LOGS}/webengine-procs" ;; esac
+                tr '\0' '\n' <"${d}/environ" 2>/dev/null \
+                  | grep -E '^(LD_LIBRARY_PATH|LD_PRELOAD|QT_PLUGIN_PATH|QT_QPA_PLATFORM_PLUGIN_PATH|QML2_IMPORT_PATH)=' \
+                  | sed "s|^|${cmd%% *}: |" >>"${LOGS}/env-leaks"
+              done
+              sleep 1
+            done ) &
+          SAMPLER=$!
+          as_tester env DISPLAY=:99 QT_QPA_PLATFORM=xcb dbus-run-session -- \
+            timeout -k 10 600 "${BIN}" --smoke-test --profile ci-xcb >"${LOGS}/xcb.out" 2>&1
+          st=$?
+          kill "${SAMPLER}" 2>/dev/null; wait "${SAMPLER}" 2>/dev/null
+          tail -n 120 "${LOGS}/xcb.out"
+          kill_tester
+          [ "${st}" -eq 0 ] || fail "X11 screen walk exited with ${st} (124 = hung); the last '[Smoke] >>> constructing' line names the screen"
+          grep -aq '\[Smoke\] OK:' "${LOGS}/xcb.out" || fail "X11 screen walk printed no '[Smoke] OK:' line"
+          check_run error "X11 screen walk" ci-xcb xcb "${LOGS}/xcb.out"
+          if [ -s "${LOGS}/env-leaks" ]; then sort -u "${LOGS}/env-leaks" | head -n 20; fail "library / plugin path variables reach processes the terminal starts (above)"; fi
+          echo "QtWebEngine processes seen: $(sort -u "${LOGS}/webengine-procs" 2>/dev/null | wc -l)"
+          if [ "${MODE}" = host ] && ! grep -q -- '--type=renderer' "${LOGS}/webengine-procs" 2>/dev/null; then
+            warn "no QtWebEngine renderer started during the walk, so the sandbox was not exercised"
+          fi
+          echo "::endgroup::"
+
+          if [ "${SELFTESTS}" = 1 ]; then
+            echo "::group::Self-tests on the installed package"
+            as_tester env DISPLAY=:99 QT_QPA_PLATFORM=xcb dbus-run-session -- \
+              bash /tmp/ci_app_checks.sh selftests "${BIN}" ci-selftests \
+              || fail "self-tests failed on the installed package"
+            kill_tester
+            echo "::endgroup::"
+          fi
+
+          echo "::group::Wayland (headless weston, no X server)"
+          WSOCK=wl-ci
+          WPID=""
+          for backend in headless-backend.so headless; do
+            as_tester weston --backend="${backend}" --socket="${WSOCK}" --no-config >"${LOGS}/weston-${backend}.log" 2>&1 &
+            WPID=$!
+            for _ in $(seq 1 30); do
+              [ -S "${XRT}/${WSOCK}" ] && break
+              kill -0 "${WPID}" 2>/dev/null || break
+              sleep 0.5
+            done
+            [ -S "${XRT}/${WSOCK}" ] && break
+            kill "${WPID}" 2>/dev/null; wait "${WPID}" 2>/dev/null; WPID=""
+          done
+          if [ -z "${WPID}" ]; then
+            cat "${LOGS}"/weston-*.log 2>/dev/null | tail -n 30
+            report "${WAYLAND_SEVERITY}" "could not start a headless weston: the Wayland checks did not run"
+          else
+            as_tester env WAYLAND_DISPLAY="${WSOCK}" QT_QPA_PLATFORM=wayland dbus-run-session -- \
+              timeout -k 10 600 "${BIN}" --smoke-test --profile ci-wayland >"${LOGS}/wayland.out" 2>&1
+            st=$?
+            tail -n 80 "${LOGS}/wayland.out"
+            [ "${st}" -eq 0 ] && grep -aq '\[Smoke\] OK:' "${LOGS}/wayland.out" \
+              || report "${WAYLAND_SEVERITY}" "Wayland screen walk failed (status ${st}, 124 = hung)"
+            check_run "${WAYLAND_SEVERITY}" "Wayland screen walk" ci-wayland wayland "${LOGS}/wayland.out"
+            # QT_QPA_PLATFORM unset and no DISPLAY: the v4.5.2 abort case.
+            as_tester env WAYLAND_DISPLAY="${WSOCK}" XDG_SESSION_TYPE=wayland dbus-run-session -- \
+              timeout -s TERM -k 10 45 "${BIN}" --profile ci-wayland-start >"${LOGS}/wayland-start.out" 2>&1
+            st=$?
+            tail -n 40 "${LOGS}/wayland-start.out"
+            [ "${st}" -eq 124 ] || report "${WAYLAND_SEVERITY}" "Wayland start without X: exited after less than 45 s (status ${st})"
+            check_run "${WAYLAND_SEVERITY}" "Wayland start without X" ci-wayland-start wayland "${LOGS}/wayland-start.out"
+          fi
+          kill_tester
+          echo "::endgroup::"
+
+          echo "::group::apt-get remove, then purge"
+          apt-get remove -y "${PKG}" || fail "apt-get remove failed"
+          for p in "${PREFIX}" "${BIN}" "/usr/share/applications/${PKG}.desktop" \
+                   /usr/share/metainfo/com.velo.Terminal.metainfo.xml "/etc/apparmor.d/${PKG}"; do
+            if [ -e "${p}" ] || [ -L "${p}" ]; then fail "${p} is left after apt-get remove"; fi
+          done
+          if grep -q "^${PKG}" /sys/kernel/security/apparmor/profiles 2>/dev/null; then fail "the AppArmor profile is still loaded after remove"; fi
+          apt-get purge -y "${PKG}" || fail "apt-get purge failed"
+          if dpkg-query -W -f='${db:Status-Abbrev}' "${PKG}" 2>/dev/null | grep -q '^[ir]'; then fail "dpkg still lists ${PKG} after purge"; fi
+          left="$(find /opt /usr/bin /usr/share /etc /var/lib/dpkg/info /var/cache/apparmor -iname '*velo*' 2>/dev/null)"
+          if [ -n "${left}" ]; then printf '%s\n' "${left}"; fail "files left outside the user's home after purge (above)"; fi
+          [ -d /home/tester/.local/share ] && echo "user data in /home/tester is kept, as it must be"
+          echo "::endgroup::"
+          kill "${XVFB_PID}" 2>/dev/null
+          exit "${FAIL}"
+          CHECK
+          if [ "${BASE}" = host ]; then
+            sudo env BASE="${BASE}" MODE=host SELFTESTS="${SELFTESTS}" WAYLAND_SEVERITY="${WAYLAND_SEVERITY}" \
+              DEB="${GITHUB_WORKSPACE}/deb/${DEB_NAME}" CI_CHECKS="${GITHUB_WORKSPACE}/.github/scripts/ci_app_checks.sh" \
+              bash "${RUNNER_TEMP}/deb-check.sh"
+          else
+            docker run --rm --shm-size=1g \
+              -v "${GITHUB_WORKSPACE}:/w:ro" -v "${RUNNER_TEMP}/deb-check.sh:/deb-check.sh:ro" \
+              -e BASE -e MODE=container -e SELFTESTS -e WAYLAND_SEVERITY \
+              -e DEB="/w/deb/${DEB_NAME}" -e CI_CHECKS=/w/.github/scripts/ci_app_checks.sh \
+              "${BASE}" bash /deb-check.sh
+          fi
+
+      # Newest tools (Debian 13): desktop-file-validate, appstreamcli and
+      # lintian (errors fail; accepted findings are the package's
+      # /usr/share/lintian/overrides file, each with its reason).
+      - name: Lint the package
+        if: matrix.lint
+        run: |
+          set -euo pipefail
+          docker run --rm -v "${GITHUB_WORKSPACE}:/w:ro" debian:13 bash -c '
+            set -uo pipefail
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends lintian desktop-file-utils appstream >/dev/null
+            DEB="$(ls /w/deb/VeloTerminal-*-linux-x64.deb)"
+            X="$(mktemp -d)"; dpkg-deb -x "${DEB}" "${X}"
+            rc=0
+            echo "::group::desktop-file-validate"
+            desktop-file-validate "${X}"/usr/share/applications/*.desktop || { echo "::error::desktop-file-validate failed"; rc=1; }
+            echo "::endgroup::"
+            echo "::group::appstreamcli validate --no-net"
+            appstreamcli validate --no-net --explain "${X}"/usr/share/metainfo/*.xml || { echo "::error::appstreamcli validate failed"; rc=1; }
+            echo "::endgroup::"
+            echo "::group::lintian"
+            # alien-tag: the overrides file names tags for every lintian we lint with; a newer
+            # lintian (Debian 13) has dropped python-script-but-no-python-dep and reports the
+            # override itself as an error. The override must stay for the older releases.
+            lintian --fail-on error --suppress-tags alien-tag "${DEB}" || { echo "::error::lintian reported errors"; rc=1; }
+            echo "::endgroup::"
+            exit "${rc}"'
+
+# ═════════════════════════════════════════════════════════════════════════════
+# JOB 3 — macOS arm64 Installer (DMG built with hdiutil)
+# ═════════════════════════════════════════════════════════════════════════════
+  build-macos:
+    name: macOS arm64 development DMG (ad-hoc signed)
+    if: inputs.only == 'all' || inputs.only == 'macos'
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: macos-arm64-release-${{ env.QT_VERSION }}
+          max-size: 500M
+
+      - name: Install build tools
+        run: brew install ninja cmake || brew upgrade ninja cmake || true
+
+      # ── Qt ────────────────────────────────────────────────────────────────
+      - name: Install Qt ${{ env.QT_VERSION }}
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: clang_64
+          modules: ${{ env.QT_MODULES }}
+          cache: true
+          cache-key-prefix: qt-macos-arm64-release
+
+      - name: Install Python 3.12
+        run: brew install python@3.12 || brew upgrade python@3.12 || true
+
+      # ── Icon ──────────────────────────────────────────────────────────────
+      - name: Generate .icns icon
+        working-directory: fincept-qt
+        run: |
+          ICO="resources/fincept.ico"
+          ICNS="resources/fincept.icns"
+          if [ -f "${ICNS}" ]; then
+            echo ".icns already exists"
+          elif [ -f "${ICO}" ]; then
+            ICONSET="$(mktemp -d)/fincept.iconset"
+            mkdir -p "${ICONSET}"
+            sips -s format png "${ICO}" --out "${ICONSET}/icon_512x512.png" \
+              --resampleHeightWidth 512 512 2>/dev/null
+            for size in 16 32 64 128 256; do
+              sips -z ${size} ${size} "${ICONSET}/icon_512x512.png" \
+                --out "${ICONSET}/icon_${size}x${size}.png" 2>/dev/null
+            done
+            cp "${ICONSET}/icon_512x512.png" "${ICONSET}/icon_256x256@2x.png"
+            sips -z 1024 1024 "${ICONSET}/icon_512x512.png" \
+              --out "${ICONSET}/icon_512x512@2x.png" 2>/dev/null
+            sips -z 64  64  "${ICONSET}/icon_512x512.png" \
+              --out "${ICONSET}/icon_32x32@2x.png" 2>/dev/null
+            sips -z 32  32  "${ICONSET}/icon_512x512.png" \
+              --out "${ICONSET}/icon_16x16@2x.png" 2>/dev/null
+            sips -z 256 256 "${ICONSET}/icon_512x512.png" \
+              --out "${ICONSET}/icon_128x128@2x.png" 2>/dev/null
+            iconutil -c icns -o "${ICNS}" "${ICONSET}"
+            echo "Generated ${ICNS}"
+          else
+            echo "WARNING: No source icon — app will use generic icon"
+          fi
+
+      # ── yt-dlp (bundled for dashboard video playback) ────────────────────
+      - name: Install yt-dlp
+        run: pip install yt-dlp
+
+      # ── Strip dangling Qt SQL driver plugin CMake configs (aqt workaround) ──
+      # Same aqtinstall defect as the Linux/Windows jobs: Qt6Sql ships
+      # *DriverPlugin CMake target files for MySQL/PSQL/ODBC/Mimer but not the
+      # plugin dylibs they reference, so find_package(Qt6 ... Sql) aborts at
+      # configure time ("references the file .../libqsqlmysql.dylib but this
+      # file does not exist"). We only use SQLite — drop the dangling configs.
+      - name: Remove dangling Qt SQL driver plugin CMake configs
+        run: |
+          set -euo pipefail
+          SQL_CMAKE="${QT_ROOT_DIR}/lib/cmake/Qt6Sql"
+          if [ -d "${SQL_CMAKE}" ]; then
+            for drv in QMYSQLDriverPlugin QPSQLDriverPlugin QODBCDriverPlugin QMimerSQLDriverPlugin; do
+              rm -fv "${SQL_CMAKE}/Qt6${drv}"*.cmake || true
+            done
+          else
+            echo "::warning::${SQL_CMAKE} not found — skipping SQL plugin config cleanup"
+          fi
+
+      # ── Configure + Build ─────────────────────────────────────────────────
+      # No FINCEPT_BUILD_INSTALLER on macOS — we ship a DMG built from the
+      # post-processed bundle (see "Generate Installer (DMG)" step below).
+      - name: Configure CMake
+        working-directory: fincept-qt
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_PREFIX_PATH="${QT_ROOT_DIR}" \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DFINCEPT_REQUIRE_BUNDLED_YTDLP=ON
+
+      - name: Build
+        working-directory: fincept-qt
+        run: cmake --build build --config ${{ env.BUILD_TYPE }} -j $(sysctl -n hw.logicalcpu) -- -k 0
+
+      # ── Verify ───────────────────────────────────────────────────────────
+      - name: Verify binary
+        working-directory: fincept-qt
+        run: |
+          if [ -f "build/${{ env.APP_NAME }}" ]; then
+            BINARY="build/${{ env.APP_NAME }}"
+          elif [ -f "build/${{ env.APP_NAME }}.app/Contents/MacOS/${{ env.APP_NAME }}" ]; then
+            BINARY="build/${{ env.APP_NAME }}.app/Contents/MacOS/${{ env.APP_NAME }}"
+          else
+            echo "::error::Binary not found"
+            find build -maxdepth 3 -name "${{ env.APP_NAME }}*" || true
+            exit 1
+          fi
+          echo "Binary: $BINARY ($(du -sh "$BINARY" | cut -f1))"
+          lipo -info "$BINARY"
+
+      # ── Headless self-tests (build-tree binary) ───────────────────────────
+      # Runs before staging/macdeployqt/codesign so a logic regression fails
+      # in ~2 minutes rather than after the notarization round-trip. The
+      # signed-bundle launch check is a separate step after stapling.
+      - name: Run self-tests (headless)
+        working-directory: fincept-qt
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          if [ -f "build/${{ env.APP_NAME }}.app/Contents/MacOS/${{ env.APP_NAME }}" ]; then
+            BINARY="build/${{ env.APP_NAME }}.app/Contents/MacOS/${{ env.APP_NAME }}"
+          else
+            BINARY="build/${{ env.APP_NAME }}"
+          fi
+          bash ../.github/scripts/ci_app_checks.sh selftests "$BINARY" ci
+
+      # A self-test that dies with a signal prints nothing useful ("Trace/BPT trap: 5"). When
+      # the step above fails, show the crashed thread of every crash report macOS wrote, so the
+      # failing function is in this run's log instead of needing a second, diagnostic run.
+      - name: Crash reports (on self-test failure)
+        if: failure()
+        shell: bash
+        run: |
+          sleep 30
+          ls -la ~/Library/Logs/DiagnosticReports/ 2>/dev/null || true
+          python3 .github/scripts/crash_report_summary.py || true
+
+      # ── Stage .app bundle contents (Python + resources FIRST) ─────────────
+      # Order is critical: Python.framework and resources must be in the bundle
+      # BEFORE macdeployqt / codesign run. If we embed after signing, dyld on
+      # macOS 14+ kills the process with SIGKILL (Code Signature Invalid)
+      # because the added framework pages have no signature. See issue #139.
+      - name: Stage .app bundle contents
+        working-directory: fincept-qt
+        run: |
+          set -euxo pipefail
+          BUILD_DIR="build"
+
+          if [ -d "${BUILD_DIR}/${{ env.APP_NAME }}.app" ]; then
+            APP_BUNDLE="${BUILD_DIR}/${{ env.APP_NAME }}.app"
+          else
+            APP_BUNDLE="${BUILD_DIR}/${{ env.APP_NAME }}.app"
+            mkdir -p "${APP_BUNDLE}/Contents/MacOS"
+            cp "${BUILD_DIR}/${{ env.APP_NAME }}" "${APP_BUNDLE}/Contents/MacOS/${{ env.APP_NAME }}"
+            chmod +x "${APP_BUNDLE}/Contents/MacOS/${{ env.APP_NAME }}"
+            # Version MUST come from CMakeLists.txt, not a literal: this
+            # fallback plist used to hardcode 4.3.0, so on the fallback path
+            # the bundle advertised a CFBundleVersion that disagreed with the
+            # binary as soon as the project version moved, so macOS showed a
+            # different version than the app reports (and than the update
+            # manifest names). Note the heredoc delimiter is
+            # unquoted (<<PLIST, not <<'PLIST') so ${VERSION} interpolates.
+            VERSION=$(grep -Eo 'project\(VeloTerminal VERSION [0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt | awk '{print $3}')
+            [ -n "${VERSION}" ] || { echo "::error::Could not parse VERSION from CMakeLists.txt"; exit 1; }
+            cat > "${APP_BUNDLE}/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>VeloTerminal</string>
+            <key>CFBundleIdentifier</key><string>com.velo.Terminal</string>
+            <key>CFBundleName</key><string>Velo Terminal</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          fi
+
+          # CMake's POST_BUILD rule copies scripts/ + resources/ + yt-dlp
+          # into Contents/MacOS/ (portable layout for Linux/Windows builds).
+          # On macOS that's not the canonical .app layout and codesign
+          # refuses to sign any bundle with non-Mach-Os in Contents/MacOS/,
+          # so the "Canonicalise bundle layout" block further down in this
+          # step moves them into Contents/Resources/ before signing.
+          # PythonRunner::find_scripts_dir(),
+          # PythonSetupManager::find_requirements_file(), and
+          # VideoPlayerWidget::resolve_ytdlp_program() each carry an
+          # `../Resources/...` candidate so the C++ side picks up the new
+          # location after the move.
+
+          # Embed Python.framework before codesign so it's signed as part of
+          # the bundle. We use `rsync -a` (not `ditto`) because ditto under
+          # non-root breaks Versions/Current symlinks inside nested
+          # Tcl.framework / Tk.framework, which then makes codesign reject the
+          # bundle with "embedded framework contains modified or invalid
+          # version" (issue #191). The symlink layer is rebuilt explicitly
+          # below.
+          # Version is pinned to match the C++ build target. Must stay in
+          # sync with PythonRunner / PythonSetupManager in src/python/.
+          PY_VER_KEEP="3.12"
+
+          # Prefer the Homebrew-installed framework: on a fresh pour it holds
+          # exactly Versions/${PY_VER_KEEP} + Current, avoiding the multi-
+          # version mess that /Library/Frameworks/Python.framework carries on
+          # the macos-15-arm64 runner image (3.11/3.12/3.13/3.14 side-by-side).
+          # The extra-version pruning below is still done as a safety net.
+          PY_FRAMEWORK=""
+          for candidate in \
+            "$(brew --prefix python@3.12 2>/dev/null)/Frameworks/Python.framework" \
+            "/Library/Frameworks/Python.framework" \
+            "$(brew --prefix python3 2>/dev/null)/Frameworks/Python.framework"; do
+            [ -d "${candidate}/Versions" ] && { PY_FRAMEWORK="${candidate}"; break; }
+          done
+
+          BUNDLE_FRAMEWORKS="${APP_BUNDLE}/Contents/Frameworks"
+          mkdir -p "${BUNDLE_FRAMEWORKS}"
+
+          if [ -z "${PY_FRAMEWORK}" ]; then
+            echo "::warning::Python.framework not found — skipping embed step"
+          else
+            echo "Embedding Python.framework from: ${PY_FRAMEWORK}"
+            PYFW="${BUNDLE_FRAMEWORKS}/Python.framework"
+            rm -rf "${PYFW}"
+
+            # rsync -a == -rlptgoD; -l preserves symlinks as symlinks. The
+            # trailing slash on the source copies contents into the target
+            # directory. --safe-links would skip symlinks that point outside
+            # the source tree, which we want (dangling nested symlinks are
+            # cleaned separately below).
+            rsync -a "${PY_FRAMEWORK}/" "${PYFW}/"
+
+            # Strip every Python version except the one we ship. The
+            # macos-15-arm64 runner image preinstalls
+            # /Library/Frameworks/Python.framework with 3.11, 3.12, 3.13 and
+            # 3.14 side-by-side. Leaving more than one version inside the
+            # bundled framework trips `codesign --verify --strict` with
+            # "embedded framework contains modified or invalid version" —
+            # Apple's framework format expects exactly one active version
+            # plus Versions/Current. This must run BEFORE
+            # fix_framework_symlinks, otherwise Current could point at a
+            # version we are about to delete.
+            if [ ! -d "${PYFW}/Versions/${PY_VER_KEEP}" ]; then
+              echo "::error::Expected Python ${PY_VER_KEEP} under ${PYFW}/Versions/, found:"
+              ls -la "${PYFW}/Versions/" || true
+              exit 1
+            fi
+            for v in "${PYFW}/Versions/"*; do
+              name="$(basename "$v")"
+              [ "$name" = "Current" ] && continue
+              [ "$name" = "${PY_VER_KEEP}" ] && continue
+              [ -d "$v" ] || continue
+              echo "Pruning extra Python version from bundle: ${name}"
+              rm -rf "$v"
+            done
+            PY_VER="${PY_VER_KEEP}"
+            echo "Python framework version (kept): ${PY_VER}"
+
+            # Helper: rebuild the framework symlink layer for a framework dir.
+            # $1 = path to .framework; $2 = concrete version string inside
+            # Versions/. Rebuilds Versions/Current and the top-level name /
+            # Resources / Headers symlinks. Uses relative targets so the
+            # framework is relocatable.
+            fix_framework_symlinks() {
+              local fw="$1" ver="$2"
+              local fw_name
+              fw_name="$(basename "$fw" .framework)"
+              [ -d "${fw}/Versions/${ver}" ] || { echo "skip ${fw}: Versions/${ver} missing"; return 0; }
+              ( cd "${fw}/Versions" && rm -f Current && ln -s "${ver}" Current )
+              for link in "${fw_name}" Resources Headers; do
+                local target="Versions/Current/${link}"
+                if [ -e "${fw}/${target}" ] || [ -L "${fw}/${target}" ]; then
+                  ( cd "${fw}" && rm -f "${link}" && ln -s "${target}" "${link}" )
+                fi
+              done
+            }
+
+            # Fix Python.framework itself
+            fix_framework_symlinks "${PYFW}" "${PY_VER}"
+
+            # Fix any nested frameworks inside Python (Tcl, Tk, and anything
+            # else Homebrew ships). Codesign walks into these, and a broken
+            # symlink layer here is what produced the "modified or invalid
+            # version" error on the runner.
+            NESTED_ROOT="${PYFW}/Versions/${PY_VER}/Frameworks"
+            if [ -d "${NESTED_ROOT}" ]; then
+              for nested_fw in "${NESTED_ROOT}"/*.framework; do
+                [ -d "${nested_fw}" ] || continue
+                nested_ver=""
+                if [ -d "${nested_fw}/Versions" ]; then
+                  for v in "${nested_fw}/Versions/"*; do
+                    name="$(basename "$v")"
+                    [ "$name" = "Current" ] && continue
+                    [ -d "$v" ] || continue
+                    nested_ver="$name"
+                    break
+                  done
+                fi
+                [ -n "${nested_ver}" ] || { echo "skip ${nested_fw}: no version dir"; continue; }
+                fix_framework_symlinks "${nested_fw}" "${nested_ver}"
+              done
+            fi
+
+            # Strip dev-only files that shouldn't ship AND confuse codesign:
+            #   - .pyc / .pyo caches (regenerated at runtime, stale hashes fail seal)
+            #   - __pycache__ directories
+            # Run AFTER the symlink fix — otherwise find could race the rebuild.
+            find "${PYFW}" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
+            find "${PYFW}" -name "*.pyc" -delete 2>/dev/null || true
+            find "${PYFW}" -name "*.pyo" -delete 2>/dev/null || true
+
+            # Remove dangling symlinks (e.g. Homebrew's PrivateHeaders often
+            # points to missing targets). `-exec test -e` resolves through
+            # symlinks, so a broken link matches `! -exec test -e`.
+            find "${PYFW}" -type l ! -exec test -e {} \; -delete 2>/dev/null || true
+
+            # Strip quarantine and extended attributes from the framework.
+            # Leftover com.apple.quarantine or com.apple.provenance xattrs on
+            # individual pages invalidate the ad-hoc signature when the DMG
+            # is copied to /Applications on macOS 14+ Apple Silicon — this is
+            # the root cause behind the SIGKILL "Code Signature Invalid"
+            # reports in issues #139, #173, #191.
+            xattr -cr "${PYFW}" 2>/dev/null || true
+
+            # Convenience symlink the C++ runtime uses to invoke the embedded
+            # python binary. Kept from the original block.
+            ln -sf "../Frameworks/Python.framework/Versions/${PY_VER}/bin/python${PY_VER}" \
+                   "${APP_BUNDLE}/Contents/MacOS/python3" 2>/dev/null || true
+            echo "Python ${PY_VER} embedded"
+
+            # Sanity-check every framework that codesign will walk into.
+            # Fail fast with a clear error here rather than blowing up 30
+            # seconds later inside `codesign --verify`.
+            for check_fw in "${PYFW}" "${NESTED_ROOT}"/*.framework; do
+              [ -d "${check_fw}" ] || continue
+              if [ ! -L "${check_fw}/Versions/Current" ]; then
+                echo "::error::${check_fw}/Versions/Current is not a symlink — codesign will reject"
+                ls -la "${check_fw}/Versions/" || true
+                exit 1
+              fi
+            done
+            echo "Python.framework structure OK"
+          fi
+
+          # Top-level Resources/ for icons (Info.plist's CFBundleIconFile
+          # is read from here).
+          mkdir -p "${APP_BUNDLE}/Contents/Resources"
+          cp -r resources "${APP_BUNDLE}/Contents/Resources/" 2>/dev/null || true
+
+          # ── Canonicalise bundle layout for codesign ──────────────────────
+          # CMake's POST_BUILD steps copy scripts/, resources/, and yt-dlp
+          # into Contents/MacOS/ (alongside the binary), which is portable
+          # to Linux/Windows where there's no .app bundle. On macOS that
+          # layout is FATAL for codesign: anything in Contents/MacOS/ that
+          # isn't a Mach-O makes codesign reject the bundle with
+          #   "code object is not signed at all
+          #    In subcomponent: .../Contents/MacOS/<...>"
+          # So we relocate the offending paths into Contents/Resources/
+          # before signing. PythonRunner / PythonSetupManager /
+          # VideoPlayerWidget all have `../Resources/...` in their
+          # candidate search lists, so the C++ side keeps working.
+          echo "Canonicalising bundle layout (moving non-Mach-O content out of MacOS/)..."
+
+          # scripts/ → Contents/Resources/scripts/  (preserve dir name)
+          if [ -d "${APP_BUNDLE}/Contents/MacOS/scripts" ]; then
+              rm -rf "${APP_BUNDLE}/Contents/Resources/scripts"
+              mv "${APP_BUNDLE}/Contents/MacOS/scripts" \
+                 "${APP_BUNDLE}/Contents/Resources/scripts"
+              echo "  moved Contents/MacOS/scripts → Contents/Resources/scripts"
+          fi
+
+          # MacOS/resources/* → Contents/Resources/  (FLATTEN — PythonSetupManager
+          # searches `../Resources/<filename>`, not `../Resources/resources/...`).
+          if [ -d "${APP_BUNDLE}/Contents/MacOS/resources" ]; then
+              rsync -a "${APP_BUNDLE}/Contents/MacOS/resources/" \
+                       "${APP_BUNDLE}/Contents/Resources/"
+              rm -rf "${APP_BUNDLE}/Contents/MacOS/resources"
+              echo "  merged Contents/MacOS/resources/* → Contents/Resources/"
+          fi
+
+          # yt-dlp → Contents/Resources/yt-dlp
+          if [ -f "${APP_BUNDLE}/Contents/MacOS/yt-dlp" ]; then
+              mv "${APP_BUNDLE}/Contents/MacOS/yt-dlp" \
+                 "${APP_BUNDLE}/Contents/Resources/yt-dlp"
+              echo "  moved Contents/MacOS/yt-dlp → Contents/Resources/yt-dlp"
+          fi
+
+          echo "Bundle staged at: ${APP_BUNDLE}"
+          echo "Pre-sign size: $(du -sh "${APP_BUNDLE}" | cut -f1)"
+          echo "=== Contents/MacOS/ top level (should be Mach-Os only) ==="
+          ls -la "${APP_BUNDLE}/Contents/MacOS/" | head -10
+          echo "=== Scripts count under Contents/Resources/scripts ==="
+          find "${APP_BUNDLE}/Contents/Resources/scripts" -type f 2>/dev/null | wc -l || true
+
+      # ── Run macdeployqt on the fully staged bundle ────────────────────────
+      # macdeployqt copies Qt frameworks, fixes rpaths, and signs everything
+      # it touches. It must run AFTER Python.framework + resources are in place
+      # so those get correct rpath treatment.
+      - name: Run macdeployqt
+        working-directory: fincept-qt
+        run: |
+          set -euo pipefail
+          APP_BUNDLE="build/${{ env.APP_NAME }}.app"
+          MACDEPLOYQT="${QT_ROOT_DIR}/bin/macdeployqt"
+          if [ -x "${MACDEPLOYQT}" ]; then
+            echo "Running macdeployqt on ${APP_BUNDLE}"
+            # -always-overwrite keeps incremental runs idempotent on local
+            # re-runs without affecting CI (which always starts clean).
+            "${MACDEPLOYQT}" "${APP_BUNDLE}" -verbose=1 -always-overwrite || \
+              echo "::warning::macdeployqt exited non-zero — continuing to explicit codesign"
+          else
+            echo "::error::macdeployqt not found at ${MACDEPLOYQT} — bundle will be missing Qt frameworks"
+            exit 1
+          fi
+
+          # Belt-and-suspenders: if any linked dylib is still pointing outside
+          # the bundle (e.g. @rpath to /Users/runner/work/... or /opt/homebrew),
+          # the app will crash on any other machine. Copy every non-system
+          # non-bundled dylib into Frameworks/ and rewrite its install name.
+          FRAMEWORKS="${APP_BUNDLE}/Contents/Frameworks"
+          MAIN_BIN="${APP_BUNDLE}/Contents/MacOS/${{ env.APP_NAME }}"
+          mkdir -p "${FRAMEWORKS}"
+
+          # Walk every Mach-O inside the bundle. For each, inspect its linked
+          # libraries; if any resolve to a path that isn't a system location
+          # (/usr/lib, /System) and isn't already inside the bundle, copy it
+          # in and rewrite the link with install_name_tool.
+          bundle_external_deps() {
+            local target="$1"
+            otool -L "$target" 2>/dev/null | tail -n +2 | awk '{print $1}' | while read -r dep; do
+              case "$dep" in
+                /usr/lib/*|/System/*|@executable_path/*|@loader_path/*|@rpath/*) ;;
+                "") ;;
+                *)
+                  if [ -f "$dep" ]; then
+                    base=$(basename "$dep")
+                    if [ ! -f "${FRAMEWORKS}/${base}" ]; then
+                      cp "$dep" "${FRAMEWORKS}/"
+                      chmod u+w "${FRAMEWORKS}/${base}"
+                      install_name_tool -id "@rpath/${base}" "${FRAMEWORKS}/${base}" 2>/dev/null || true
+                      echo "Bundled missing dep: ${base}"
+                    fi
+                    install_name_tool -change "$dep" "@rpath/${base}" "$target" 2>/dev/null || true
+                  fi
+                  ;;
+              esac
+            done
+          }
+
+          # Main binary + every dylib in Frameworks
+          bundle_external_deps "${MAIN_BIN}"
+          find "${FRAMEWORKS}" -name "*.dylib" -type f 2>/dev/null | while read -r dylib; do
+            bundle_external_deps "$dylib"
+          done
+
+          # Verify no un-bundled non-system deps remain.
+          LEAKS=$(otool -L "${MAIN_BIN}" 2>/dev/null | tail -n +2 | awk '{print $1}' | \
+            grep -vE '^(/usr/lib|/System|@executable_path|@loader_path|@rpath)' | \
+            grep -v '^$' || true)
+          if [ -n "${LEAKS}" ]; then
+            echo "::warning::Main binary still references external paths:"
+            echo "${LEAKS}"
+          else
+            echo "Main binary: no external path references"
+          fi
+
+          echo "=== Bundle Frameworks/ contents ==="
+          ls -la "${FRAMEWORKS}" | head -50
+
+          # ── Thin universal Mach-Os to arm64 ─────────────────────────────────
+          # jurplel/install-qt-action@v4 / aqtinstall ships Qt 6.x macOS as a
+          # universal (arm64+x86_64) binary — Qt 6.2+ only publishes one macOS
+          # archive labelled `clang_64` that contains both slices fused with
+          # lipo. macdeployqt copies those frameworks/plugins into the bundle
+          # untouched, which leaves ~36 fat Mach-Os in Contents/Frameworks/
+          # and Contents/PlugIns/ while the app binary itself was built
+          # arm64-only via -DCMAKE_OSX_ARCHITECTURES=arm64.
+          #
+          # The pre-flight architecture check below requires exactly one
+          # arm64 slice per Mach-O (we ship an arm64-only DMG), so we walk
+          # every Mach-O and strip x86_64 with `lipo -thin arm64`. Must run
+          # BEFORE codesign — any signature applied before thinning is
+          # invalidated the moment we rewrite the file.
+          echo "Thinning universal Mach-Os to arm64..."
+          THINNED_COUNT=0
+          while IFS= read -r f; do
+            file -h "$f" 2>/dev/null | grep -q "Mach-O" || continue
+            # Skip if already single-arch (saves a fork+exec per file).
+            ARCHS=$(file -h "$f" 2>/dev/null | grep -oE "(arm64|x86_64|i386|ppc)" | sort -u | tr '\n' ',' | sed 's/,$//')
+            [ "${ARCHS}" = "arm64" ] && continue
+            # Skip files with no arm64 slice at all (shouldn't happen for
+            # Qt's universal build, but guard against surprises in third-
+            # party dylibs that bundle_external_deps may have pulled in).
+            if ! echo "${ARCHS}" | grep -q "arm64"; then
+              echo "::warning::no arm64 slice in $f (archs: ${ARCHS}) — leaving as-is"
+              continue
+            fi
+            chmod u+w "$f" 2>/dev/null || true
+            if lipo -thin arm64 "$f" -output "$f" 2>/dev/null; then
+              THINNED_COUNT=$((THINNED_COUNT + 1))
+            else
+              echo "::warning::lipo -thin arm64 failed for $f"
+            fi
+          done < <(find "${APP_BUNDLE}" -type f 2>/dev/null)
+          echo "  thinned ${THINNED_COUNT} Mach-O(s) to arm64"
+
+      - name: Ad-hoc sign the local development bundle
+        working-directory: fincept-qt
+        run: |
+          set -euxo pipefail
+          APP_BUNDLE="build/${{ env.APP_NAME }}.app"
+
+          ENT="$RUNNER_TEMP/entitlements.plist"
+          cat > "$ENT" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>com.apple.security.cs.allow-jit</key><true/>
+            <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+            <key>com.apple.security.cs.allow-dyld-environment-variables</key><true/>
+            <key>com.apple.security.cs.disable-library-validation</key><true/>
+            <key>com.apple.security.network.client</key><true/>
+            <key>com.apple.security.network.server</key><true/>
+          </dict></plist>
+          EOF
+          YTDLP="${APP_BUNDLE}/Contents/MacOS/yt-dlp"
+          if [ -f "${YTDLP}" ]; then
+              FIRST_LINE=$(head -1 "${YTDLP}" 2>/dev/null || true)
+              if [ "${FIRST_LINE#'#!'}" != "${FIRST_LINE}" ] && \
+                 [ "${FIRST_LINE}" != "#!/usr/bin/env python3" ]; then
+                  echo "Rewriting yt-dlp shebang (was: ${FIRST_LINE})"
+                  TMP_YT="${YTDLP}.fix"
+                  { echo "#!/usr/bin/env python3"; tail -n +2 "${YTDLP}"; } > "${TMP_YT}"
+                  chmod +x "${TMP_YT}"
+                  mv "${TMP_YT}" "${YTDLP}"
+              fi
+          fi
+
+          echo "Stripping extended attributes from bundle..."
+          xattr -cr "${APP_BUNDLE}" 2>/dev/null || true
+
+          SIGN_FLAGS=(--force --timestamp=none --sign -)
+          echo "Enumerating Mach-O files in bundle..."
+          MACHO_LIST="$RUNNER_TEMP/macho-files.txt"
+          MAIN_EXE="${APP_BUNDLE}/Contents/MacOS/${{ env.APP_NAME }}"
+          : > "${MACHO_LIST}"
+          while IFS= read -r f; do
+            [ "$f" = "${MAIN_EXE}" ] && continue
+            if file -h "$f" 2>/dev/null | grep -q "Mach-O"; then
+              printf '%s\n' "$f" >> "${MACHO_LIST}"
+            fi
+          done < <(find "${APP_BUNDLE}" -type f 2>/dev/null)
+          MACHO_COUNT=$(wc -l < "${MACHO_LIST}" | tr -d ' ')
+          echo "  found ${MACHO_COUNT} Mach-O file(s) (main executable signed separately at bundle root)"
+
+          while IFS= read -r f; do
+            codesign "${SIGN_FLAGS[@]}" "$f" >/dev/null
+          done < "${MACHO_LIST}"
+
+          echo "Signing nested frameworks and .app bundles (deepest-first)..."
+          # `-depth` makes find emit each directory AFTER its contents, so
+          # nested Tcl.framework / Tk.framework / Python.app are signed
+          # before the Python.framework that contains them, and every
+          # framework is signed before the top-level .app below.
+          BUNDLE_COUNT=0
+          while IFS= read -r d; do
+            codesign "${SIGN_FLAGS[@]}" "$d" >/dev/null
+            BUNDLE_COUNT=$((BUNDLE_COUNT + 1))
+          done < <(find "${APP_BUNDLE}/Contents" -mindepth 1 -depth -type d \
+                        \( -name "*.framework" -o -name "*.app" \) 2>/dev/null)
+          echo "  signed ${BUNDLE_COUNT} nested bundles"
+
+          codesign "${SIGN_FLAGS[@]}" --entitlements "$ENT" "${APP_BUNDLE}"
+
+      - name: Smoke-test signed .app bundle
+        working-directory: fincept-qt
+        timeout-minutes: 15
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QTWEBENGINE_DISABLE_SANDBOX: '1'
+        run: |
+          set -euo pipefail
+          APP_BUNDLE="build/${{ env.APP_NAME }}.app"
+          BINARY="${APP_BUNDLE}/Contents/MacOS/${{ env.APP_NAME }}"
+          [ -f "${BINARY}" ] || { echo "::error::signed bundle binary not found at ${BINARY}"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "${APP_BUNDLE}"
+          bash ../.github/scripts/ci_app_checks.sh smoke "${BINARY}" ci-smoke 600
+
+      # ── Copy signed bundle to dist/ ───────────────────────────────────────
+      - name: Finalize dist
+        working-directory: fincept-qt
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp -R "build/${{ env.APP_NAME }}.app" "dist/"
+          echo "Final bundle size: $(du -sh "dist/${{ env.APP_NAME }}.app" | cut -f1)"
+      - name: Generate Installer (DMG)
+        working-directory: fincept-qt
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -Eo 'project\(VeloTerminal VERSION [0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt | awk '{print $3}')
+          [ -n "${VERSION}" ] || { echo "::error::Could not parse VERSION from CMakeLists.txt"; exit 1; }
+          DMG_NAME="VeloTerminal-${VERSION}-macos-arm64-setup.dmg"
+          echo "DMG target: ${DMG_NAME}"
+
+          STAGING="$(mktemp -d)/dmg_staging"
+          mkdir -p "${STAGING}"
+          # Keep the executable and the user-facing bundle names in sync with CMake.
+          cp -R "dist/${{ env.APP_NAME }}.app" "${STAGING}/Velo Terminal.app"
+          # Symlink /Applications so users can drag the app across in the DMG.
+          ln -s /Applications "${STAGING}/Applications"
+          # Complete uninstaller beside the app (outside the signed bundle, so the
+          # seal is untouched). A .command opens in Terminal on double-click.
+          install -m 755 packaging/uninstall/uninstall.sh "${STAGING}/Uninstall Velo Terminal.command"
+
+          hdiutil create \
+            -volname "Velo Terminal" \
+            -srcfolder "${STAGING}" \
+            -ov -format UDZO \
+            "build/${DMG_NAME}"
+
+          ls -lh "build/${DMG_NAME}"
+
+      # ── Sign + Notarize + Staple DMG ──────────────────────────────────────
+
+      - name: Upload development DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeloTerminal-macOS-arm64-installer
+          path: fincept-qt/build/VeloTerminal-*-macos-arm64-setup.dmg
+          if-no-files-found: error
+
+  build-flatpak:
+    name: Linux x86_64 Flatpak
+    if: inputs.only == 'all' || inputs.only == 'flatpak'
+    runs-on: ubuntu-24.04
+    # Cold build (see "Build Flatpak bundle" on why there is no cache): ~20 min
+    # on 48 cores locally, so expect a few hours on a 4-vCPU hosted runner.
+    timeout-minutes: 300
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
+      # bubblewrap (flatpak-builder's build sandbox, `flatpak run`) needs
+      # namespaces the default container profile does not grant.
+      options: --privileged
+    defaults:
+      run:
+        shell: bash
+    env:
+      FLATPAK_APP_ID: com.velo.Terminal
+      FLATPAK_MANIFEST: src/fincept-qt/packaging/flatpak/com.velo.Terminal.yml
+      # The KDE runtime of the container image above (its tag, without "kde-").
+      FLATPAK_IMAGE_RUNTIME: "6.11"
+      # flatpak-builder-lint (Flathub's linter) as ::warning:: annotations plus a
+      # job-summary table: `python3 -c "$FLATPAK_LINT_PY" manifest|repo PATH`.
+      # Its "errors" block a Flathub submission, not this release, so it never
+      # fails the job. Known findings carry the reason they are there, so a new
+      # one stands out.
+      FLATPAK_LINT_PY: |
+        import json, os, shutil, subprocess, sys
+        kind, path = sys.argv[1], sys.argv[2]
+        title = f"flatpak-builder-lint {kind}"
+        KNOWN = {
+            "finish-args-contains-both-x11-and-wayland":
+                "deliberate: the app prefers X11 while its docking UI is validated only on X11/XWayland "
+                "(see the finish-args comment in the manifest). Flathub needs --socket=fallback-x11 or an exception.",
+            "appstream-external-screenshot-url":
+                "expected outside Flathub: its builder mirrors screenshots to dl.flathub.org; CI does not.",
+            "appstream-screenshots-not-mirrored-in-ostree":
+                "expected outside Flathub, same cause as appstream-external-screenshot-url.",
+            "finish-args-flatpak-spawn-access":
+                "deliberate: coding agents (Claude Code, Codex, Gemini CLI, ...) are CLIs installed on the "
+                "user's system and run there via flatpak-spawn --host (src/core/process/HostExec.cpp); "
+                "optional feature, no filesystem grant added. Flathub review needs this justification "
+                "(see the finish-args comment in the manifest).",
+        }
+        tool = shutil.which("flatpak-builder-lint")
+        if not tool:
+            print(f"::warning title={title}::flatpak-builder-lint is not installed in this image; lint skipped")
+            sys.exit(0)
+        proc = subprocess.run([tool, kind, path], capture_output=True, text=True)
+        try:
+            report = json.loads(proc.stdout)
+        except ValueError:
+            sys.stdout.write(proc.stdout + proc.stderr)
+            print(f"::warning title={title}::the linter produced no JSON report (exit {proc.returncode}); see the log")
+            sys.exit(0)
+        print(json.dumps(report, indent=2))
+        found = [(level, code) for level in ("error", "warning") for code in report.get(level + "s") or []]
+        rows = [f"### {title} `{path}`", ""]
+        rows += ["| Flathub level | Finding | Note |", "|---|---|---|"] if found else ["No findings."]
+        for level, code in found:
+            note = KNOWN.get(code, "new finding, not reviewed yet")
+            print(f"::warning title={title}::[Flathub {level}] {code}: {note}")
+            rows.append(f"| {level} | `{code}` | {note} |")
+        for line in report.get("info") or []:
+            print(f"info: {line}")
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+            fh.write("\n".join(rows) + "\n\n")
+
+    steps:
+      # Into src/ so flatpak-builder's own directories (flatpak_app/, repo/,
+      # .flatpak-builder/, created in the workspace root) are never inside the
+      # directory the build copies in as its source.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          path: src
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Version + metadata consistency
+        id: meta
+        run: |
+          set -euo pipefail
+          cd src
+          VERSION=$(grep -Eo 'project\(VeloTerminal VERSION [0-9]+\.[0-9]+\.[0-9]+' fincept-qt/CMakeLists.txt | awk '{print $3}')
+          if [ -z "${VERSION}" ]; then
+            echo "::error::Could not parse project VERSION from fincept-qt/CMakeLists.txt"
+            exit 1
+          fi
+          echo "Package version: ${VERSION} (commit ${GITHUB_SHA})"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "bundle=${{ env.APP_NAME }}-${VERSION}-linux-x86_64.flatpak" >> "$GITHUB_OUTPUT"
+          bash .github/scripts/check_version_drift.sh .
+
+      # The image carries exactly one KDE SDK/runtime. A manifest asking for
+      # another one would make flatpak-builder stop with "runtime not
+      # installed" only after the checkout and metadata steps.
+      - name: Runtime matches the image
+        run: |
+          set -euo pipefail
+          WANT=$(grep -E "^runtime-version:" "${FLATPAK_MANIFEST}" | tr -d "'\"\r" | awk '{print $2}')
+          if [ "${WANT}" != "${FLATPAK_IMAGE_RUNTIME}" ]; then
+            echo "::error::Manifest runtime-version is '${WANT}' but the job's image is kde-${FLATPAK_IMAGE_RUNTIME} — change both together"
+            exit 1
+          fi
+          flatpak info "org.kde.Sdk//${WANT}" >/dev/null 2>&1 \
+            || { echo "::error::org.kde.Sdk//${WANT} is not installed in this image"; flatpak list --runtime || true; exit 1; }
+          echo "KDE runtime ${WANT}: $(flatpak info --show-commit "org.kde.Sdk//${WANT}" 2>/dev/null || echo present)"
+
+      - name: Lint manifest (flatpak-builder-lint, non-blocking)
+        run: python3 -c "$FLATPAK_LINT_PY" manifest "${FLATPAK_MANIFEST}"
+
+      # The invocation validated by hand, called directly rather than through
+      # flatpak/flatpak-github-actions/flatpak-builder (v6): that action always
+      # adds --install-deps-from=flathub and has no input to turn it off. With
+      # the 6.8 image that tried to update the preinstalled SDK, failed on the
+      # container's overlay filesystem ("Invalid cross-device link") and
+      # crashed flatpak-builder. The image already carries the SDK and runtime,
+      # so nothing needs installing, and the bundle name, the checks and the
+      # upload below stay under this job's control.
+      - name: Build Flatpak bundle (flatpak-builder)
+        run: |
+          set -euo pipefail
+          flatpak-builder --force-clean --disable-rofiles-fuse \
+            --state-dir=.flatpak-builder --repo=repo \
+            flatpak_app "${FLATPAK_MANIFEST}"
+          flatpak build-bundle repo "${{ steps.meta.outputs.bundle }}" "${FLATPAK_APP_ID}" \
+            --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
+
+      # Blocking checks on what was exported (flatpak_app/ is the build dir
+      # above): the runtime payload, the cleanup of the non-Flatpak
+      # desktop/AppStream duplicates, and the version Flatpak reports — read
+      # from the composed AppStream data that `flatpak list` uses (it said
+      # 4.4.1 for a 4.5.2 build before the metainfo had a 4.5.2 entry).
+      - name: Verify bundle
+        run: |
+          set -euo pipefail
+          BUNDLE="${{ steps.meta.outputs.bundle }}"
+          VERSION="${{ steps.meta.outputs.version }}"
+          FILES=flatpak_app/files
+          [ -s "${BUNDLE}" ] || { echo "::error::${BUNDLE} was not produced"; ls -la; exit 1; }
+          [ -d "${FILES}" ] || { echo "::error::build dir ${FILES} not found"; ls -la; exit 1; }
+          # The first real build was 53 MB, of which yt-dlp alone is ~34 MB:
+          # below 40 MB the app itself is missing or hollow.
+          SIZE_KB=$(du -k "${BUNDLE}" | cut -f1)
+          if [ "${SIZE_KB}" -lt 40960 ]; then
+            echo "::error::${BUNDLE} is only ${SIZE_KB} KB — the app payload is missing"
+            exit 1
+          fi
+
+          MISSING=""
+          for f in bin/VeloTerminal libexec/velo-terminal/yt-dlp \
+                   share/velo-terminal/scripts \
+                   "share/applications/${FLATPAK_APP_ID}.desktop" \
+                   "share/metainfo/${FLATPAK_APP_ID}.metainfo.xml" \
+                   "share/icons/hicolor/256x256/apps/${FLATPAK_APP_ID}.png"; do
+            [ -e "${FILES}/${f}" ] || MISSING="${MISSING} ${f}"
+          done
+          if [ -n "${MISSING}" ]; then
+            echo "::error::Flatpak payload is missing:${MISSING}"
+            exit 1
+          fi
+          for f in share/applications/velo-terminal.desktop share/metainfo/velo-terminal.appdata.xml; do
+            if [ -e "${FILES}/${f}" ]; then
+              echo "::error::${f} is in the package — the manifest's cleanup list no longer removes the non-Flatpak duplicate"
+              exit 1
+            fi
+          done
+
+          APPDATA="${FILES}/share/app-info/xmls/${FLATPAK_APP_ID}.xml.gz"
+          [ -f "${APPDATA}" ] || { echo "::error::${APPDATA} not found — cannot tell which version Flatpak will report"; exit 1; }
+          REPORTED=$(zcat "${APPDATA}" | grep -o '<release [^>]*version="[^"]*"' \
+                       | sed 's/.*version="//; s/"$//' | sort -V | tail -n 1 || true)
+          if [ "${REPORTED}" != "${VERSION}" ]; then
+            echo "::error::Flatpak will report version '${REPORTED}' but CMakeLists.txt says ${VERSION} — add the <release> entry to ${FLATPAK_APP_ID}.metainfo.xml"
+            exit 1
+          fi
+          echo "Bundle OK: ${BUNDLE} ($(du -h "${BUNDLE}" | cut -f1)), reports version ${REPORTED}"
+
+      - name: Lint built repo (flatpak-builder-lint, non-blocking)
+        run: python3 -c "$FLATPAK_LINT_PY" repo repo
+
+      # Installs the bundle per-user (its runtime resolves from the image's
+      # system installation, as it would from Flathub) and walks every screen
+      # through `flatpak run` inside a private session bus and a virtual X
+      # display (QT_QPA_PLATFORM=xcb: the sandbox's real x11 socket path, not
+      # the offscreen plugin). Requires the walk's own "[Smoke] OK:" line, not
+      # only exit status 0.
+      #
+      # NON-BLOCKING FOR NOW: validated locally in this exact image (fresh
+      # container: bundle install, "[Smoke] OK: all 52 screens constructed"),
+      # never yet on a hosted runner. After its first green run, make it
+      # blocking: delete `continue-on-error` and the CHECK_SEVERITY line below.
+      - name: Smoke-test the bundle in its sandbox
+        timeout-minutes: 25
+        continue-on-error: true
+        env:
+          CHECK_SEVERITY: warning
+        run: |
+          set -uo pipefail
+          BUNDLE="${{ steps.meta.outputs.bundle }}"
+          flatpak install --user --noninteractive -y --bundle "${BUNDLE}" \
+            || { echo "::warning::Flatpak smoke test: flatpak install of ${BUNDLE} failed"; exit 1; }
+          # `flatpak run` failed with "Could not connect: No such file or
+          # directory" in a container with no system bus. This image's own
+          # system.conf cannot start (no "messagebus" user), so a bus from the
+          # session configuration answers at the system-bus address.
+          if [ ! -S /run/dbus/system_bus_socket ]; then
+            mkdir -p /run/dbus
+            [ -s /etc/machine-id ] || dbus-uuidgen --ensure=/etc/machine-id || true
+            dbus-daemon --session --fork --nopidfile --address=unix:path=/run/dbus/system_bus_socket || true
+          fi
+          export DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket
+          LAUNCHER="${RUNNER_TEMP}/flatpak-launcher"
+          printf '#!/bin/sh\nexec flatpak run %s "$@"\n' "${FLATPAK_APP_ID}" >"${LAUNCHER}"
+          chmod +x "${LAUNCHER}"
+          QT_QPA_PLATFORM=xcb dbus-run-session -- xvfb-run -a -s "-screen 0 1920x1080x24" \
+            bash src/.github/scripts/ci_app_checks.sh smoke "${LAUNCHER}" ci-flatpak-smoke 900 2>&1 | tee smoke.log
+          if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+            echo "::warning::Flatpak smoke test: the screen walk failed; the last '[Smoke] >>> constructing <id>' line above names the screen"
+            exit 1
+          fi
+          grep -a '\[Smoke\] OK:' smoke.log \
+            || { echo "::warning::Flatpak smoke test: exit 0 but no '[Smoke] OK:' line — the walk did not run in the sandbox"; exit 1; }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VeloTerminal-Linux-x86_64-flatpak
+          path: ${{ steps.meta.outputs.bundle }}
+          if-no-files-found: error
+          retention-days: 30
