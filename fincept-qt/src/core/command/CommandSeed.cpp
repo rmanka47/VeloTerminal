@@ -64,6 +64,8 @@ const ScreenRow kScreens[] = {
      "polymarket, kalshi, prediction, markets, betting", QT_TRANSLATE_NOOP("CommandSeed", "Polymarket + Kalshi prediction markets")},
     {"derivatives", QT_TRANSLATE_NOOP("CommandSeed", "Derivatives"), "deriv, derivatives, calc, calculator",
      "derivatives, pricing, calculator, bsm, options, swaps", QT_TRANSLATE_NOOP("CommandSeed", "Pricing, option chains, strategies, curves and credit")},
+    {"options_flow", QT_TRANSLATE_NOOP("CommandSeed", "Options Flow"), "flow, options flow, quantdata, quant data",
+     "options, flow, trades, premium", QT_TRANSLATE_NOOP("CommandSeed", "View options trades from Quant Data")},
     {"fno", QT_TRANSLATE_NOOP("CommandSeed", "F&O"), "fno, options, chain, strategy, sensibull",
      "options, chain, strategy, payoff, oi, fno, futures", QT_TRANSLATE_NOOP("CommandSeed", "Option chain, strategy builder, OI analytics")},
     {"equity_research", QT_TRANSLATE_NOOP("CommandSeed", "Equity Research"), "rsrch, research, equity", "research, equity, fundamental, company",

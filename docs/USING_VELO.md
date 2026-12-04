@@ -19,6 +19,16 @@ Velo Terminal is a desktop workstation for researching investments, following ma
 | Equity Trading and Crypto Trading | Use a simulated account to practise entering orders. Live execution is also available for supported, connected broker or exchange accounts. |
 | Other research tools | Explore economic series, price derivatives, assemble repeatable tasks in the visual workflow editor, or export a research note from Report Builder as PDF or HTML. Optional AI chat and research tools use the model provider you select. |
 
+## Options Flow
+
+Open **Navigate → Trading & Portfolio → Options Flow**, or press **Ctrl+Shift+P** and search for **Options Flow**. It starts with fictional sample trades stored in the app. Try **SPY**, set **Min. premium (USD)** to **250,000**, and select a row to inspect its strike, expiration, and trade details. Premium is the total dollar value of the reported options trade. **Expires this week** uses the week of the selected session.
+
+When you have a Quant Data API subscription and have signed the provider’s market-data agreement, select **Quant Data** under **Source**, click **API key…**, and save your key. Velo keeps it in the encrypted credential store for your local profile. Pick a ticker and a U.S. trading session, then click **Refresh** to request consolidated options trades. **Load more** retrieves the next page. For ongoing updates, turn on the optional 30-second refresh while viewing the first page.
+
+Compare **Latest trade (ET)** with **Retrieved (UTC)**. A freshly fetched historical session can still show trades from days ago. If a request fails, the screen reports the error. You can return to **Sample data** at any time.
+
+The Quant Data screen reads options activity. Your equity quotes and broker orders continue to use the accounts configured in **Equity Trading**. Quant Data manages subscriptions and exchange agreements. [Quant Data’s API plans](https://quantdata.us/api) · [Consolidated options flow](https://quantdata.us/api/docs/endpoints/order-flow-consolidated)
+
 ## Try a paper trade without spending money
 
 Suppose you want to see how a small price change affects one share. This exercise uses the built-in paper account, virtual cash and a public quote.

@@ -1,0 +1,45 @@
+#pragma once
+
+#include "core/result/Result.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+
+class QNetworkAccessManager;
+class QNetworkReply;
+
+namespace fincept::quantdata {
+struct FlowQuery;
+}
+
+namespace fincept::services {
+
+/// One outstanding request per consumer. Construction and key changes make no network requests.
+class QuantDataClient : public QObject {
+    Q_OBJECT
+  public:
+    explicit QuantDataClient(QObject* parent = nullptr);
+    /// The supplied transport must outlive the client.
+    explicit QuantDataClient(QNetworkAccessManager& network, QObject* parent = nullptr);
+    ~QuantDataClient() override;
+
+    Result<bool> has_api_key() const;
+    Result<void> save_api_key(const QString& key);
+    Result<void> remove_api_key();
+
+    void fetch(const quantdata::FlowQuery& query, const QJsonArray& cursor = {});
+    void cancel();
+
+  signals:
+    void response_received(const QJsonObject& page);
+    void request_failed(const QString& message);
+
+  private:
+    QNetworkAccessManager* network_;
+    QPointer<QNetworkReply> active_;
+};
+
+} // namespace fincept::services

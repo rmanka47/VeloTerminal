@@ -63,6 +63,7 @@
 #include "screens/news/NewsScreen.h"
 #include "screens/node_editor/NodeEditorScreen.h"
 #include "screens/notes/NotesScreen.h"
+#include "screens/options_flow/OptionsFlowScreen.h"
 #include "screens/polymarket/PolymarketScreen.h"
 #include "screens/portfolio/PortfolioScreen.h"
 #include "screens/profile/ProfileScreen.h"
@@ -269,6 +270,7 @@ void WindowFrame::setup_dock_screens() {
     dock_router_->register_factory("alpha_arena", [](QWidget* parent) { return new screens::AlphaArenaScreen(parent); });
     dock_router_->register_factory("polymarket", [](QWidget* parent) { return new screens::PolymarketScreen(parent); });
     dock_router_->register_factory("derivatives", [](QWidget* parent) { return new screens::DerivativesScreen(parent); });
+    dock_router_->register_factory("options_flow", [](QWidget* parent) { return new screens::OptionsFlowScreen(parent); });
     dock_router_->register_factory("fno", [](QWidget* parent) { return new screens::fno::FnoScreen(parent); });
     dock_router_->register_factory("equity_research", [](QWidget* parent) { return new screens::EquityResearchScreen(parent); });
     dock_router_->register_factory("screener", [](QWidget* parent) { return new screens::ScreenerScreen(parent); });

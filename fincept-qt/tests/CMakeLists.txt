@@ -1214,6 +1214,18 @@ fincept_add_test(tst_equity_financials_analytics
     "${PROJECT_SOURCE_DIR}/src/screens/equity_research/EquityFinancialsAnalytics.cpp"
     "${PROJECT_SOURCE_DIR}/src/screens/equity_research/EquityStatementModel.cpp")
 
+fincept_add_test(tst_quantdata_flow
+    tst_quantdata_flow.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataFlow.cpp")
+
+fincept_add_test(tst_quantdata_client
+    tst_quantdata_client.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataClient.cpp"
+    "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataFlow.cpp"
+    "${PROJECT_SOURCE_DIR}/src/storage/secure/SecureStorage.cpp"
+    "${PROJECT_SOURCE_DIR}/src/core/logging/Logger.cpp")
+target_link_libraries(tst_quantdata_client PRIVATE Qt6::Network)
+
 # One target that builds every suite and nothing of the app:
 #   cmake --build <build> --target fincept_unit_tests && ctest --test-dir <build>
 # (CI uses this, so a new suite is picked up without touching the workflow.)

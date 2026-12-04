@@ -771,6 +771,7 @@ QMenu* ToolBar::build_navigate_menu() {
     nav(trd, tr("Alpha Arena"), "alpha_arena");
     nav(trd, tr("Prediction Markets"), "polymarket");
     nav(trd, tr("Derivatives"), "derivatives");
+    nav(trd, tr("Options Flow"), "options_flow");
     nav(trd, tr("F&&O"), "fno");
     nav(trd, tr("Watchlist"), "watchlist");
 

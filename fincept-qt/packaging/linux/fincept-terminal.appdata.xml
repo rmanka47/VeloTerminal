@@ -16,6 +16,9 @@
     <binary>VeloTerminal</binary>
   </provides>
   <releases>
+    <release version="4.6.0" date="2026-12-04">
+      <description><p>Explore sample options trades or connect a personal Quant Data API subscription in Options Flow.</p></description>
+    </release>
     <release version="4.5.3" date="2026-12-02">
       <description><p>First Velo Terminal source edition, derived from Fincept Terminal 4.5.3.</p></description>
     </release>

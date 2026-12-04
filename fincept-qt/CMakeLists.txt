@@ -33,7 +33,7 @@ if(WIN32 AND CMAKE_HOST_WIN32)
     unset(_fincept_sdk_dirs)
 endif()
 
-project(VeloTerminal VERSION 4.5.3 LANGUAGES C CXX)
+project(VeloTerminal VERSION 4.6.0 LANGUAGES C CXX)
 
 # Strip C/C++ flags out of RC invocations — rc.exe only understands /D, /I, /fo.
 if(WIN32)
@@ -1405,6 +1405,8 @@ set(SERVICE_SOURCES
     src/services/markets/MarketSearchService.cpp
     src/services/fincept_data/FinceptDataParse.cpp
     src/services/fincept_data/FinceptDataService.cpp
+    src/services/quant_data/QuantDataFlow.cpp
+    src/services/quant_data/QuantDataClient.cpp
     src/services/options/OptionChainService.cpp
     src/services/options/OISnapshotter.cpp
     src/services/options/StrategyTemplates.cpp
@@ -2216,6 +2218,7 @@ set(SCREEN_SOURCES
     src/screens/gov_data/GovDataAustraliaPanel.cpp
 
     # Derivatives Pricing
+    src/screens/options_flow/OptionsFlowScreen.cpp
     src/screens/derivatives/DerivativesScreen.cpp
     src/screens/derivatives/DerivCommon.cpp
     src/screens/derivatives/DerivPricerPage.cpp
@@ -2918,6 +2921,7 @@ set_source_files_properties(
     src/screens/docs/DocsScreen_Pages_Intro.cpp
     src/screens/docs/DocsScreen_Pages_Trading.cpp
     src/screens/docs/DocsScreen_Pages_Data.cpp
+    src/screens/options_flow/OptionsFlowScreen.cpp
     src/screens/derivatives/DerivativesScreen.cpp
     src/screens/derivatives/DerivCommon.cpp
     src/screens/derivatives/DerivPricerPage.cpp
