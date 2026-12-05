@@ -1,5 +1,6 @@
 #include "screens/options_flow/OptionsFlowScreen.h"
 
+#include "screens/options_flow/OptionsFlowChart.h"
 #include "services/quant_data/QuantDataClient.h"
 #include "ui/theme/Theme.h"
 
@@ -20,7 +21,11 @@
 #include <QLocale>
 #include <QPushButton>
 #include <QResizeEvent>
+#include <QSignalBlocker>
+#include <QStackedWidget>
+#include <QTabBar>
 #include <QTableWidget>
+#include <QTimeZone>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -57,15 +62,32 @@ QWidget* flow_field(const QString& label, QWidget* control, QWidget* parent) {
 OptionsFlowScreen::OptionsFlowScreen(QWidget* parent) : QWidget(parent), client_(new services::QuantDataClient(this)) {
     build_ui();
     connect(client_, &services::QuantDataClient::response_received, this, [this](const QJsonObject& data) {
-        if (loading_ && live())
+        if (loading_ && live() && !chart_view())
             accept_page(quantdata::parse_page(data));
     });
     connect(client_, &services::QuantDataClient::request_failed, this, [this](const QString& message) {
         if (loading_ && live())
             show_failure(message);
     });
+    connect(client_, &services::QuantDataClient::analytics_received, this,
+            [this](const quantdata::AnalyticsPage& page) {
+                if (loading_ && live() && chart_view())
+                    accept_analytics(page);
+            });
+    connect(views_, &QTabBar::currentChanged, this, &OptionsFlowScreen::switch_view);
+    connect(exact_expiry_, &QCheckBox::toggled, this, [this](bool on) {
+        expiration_->setEnabled(on);
+        reset_view();
+    });
+    connect(expiration_, &QDateEdit::dateChanged, this, &OptionsFlowScreen::reset_view);
     connect(source_, &QComboBox::currentIndexChanged, this, &OptionsFlowScreen::reset_view);
-    connect(session_, &QDateEdit::dateChanged, this, &OptionsFlowScreen::reset_view);
+    connect(session_, &QDateEdit::dateChanged, this, [this](QDate date) {
+        const QSignalBlocker block(expiration_);
+        expiration_->setMinimumDate(date);
+        if (!exact_expiry_->isChecked())
+            expiration_->setDate(date.addDays((5 - date.dayOfWeek() + 7) % 7));
+        reset_view();
+    });
     connect(ticker_, &QLineEdit::textChanged, this, &OptionsFlowScreen::reset_view);
     connect(premium_, &QDoubleSpinBox::valueChanged, this, &OptionsFlowScreen::reset_view);
     connect(week_, &QCheckBox::toggled, this, &OptionsFlowScreen::reset_view);
@@ -106,6 +128,14 @@ void OptionsFlowScreen::build_ui() {
     connect(&ui::ThemeManager::instance(), &ui::ThemeManager::theme_changed, title, style_title);
     style_title();
     root->addWidget(title);
+    views_ = new QTabBar(this);
+    views_->setObjectName(QStringLiteral("flowViews"));
+    views_->setAccessibleName(tr("Options Flow views"));
+    views_->setExpanding(false);
+    views_->addTab(tr("Trade Tape"));
+    views_->addTab(tr("Price && Gamma"));
+    views_->addTab(tr("Net Drift"));
+    root->addWidget(views_);
 
     auto* actions = new QHBoxLayout;
     auto* source_caption = new QLabel(tr("Source"), this);
@@ -153,8 +183,25 @@ void OptionsFlowScreen::build_ui() {
     week_ = new QCheckBox(tr("Expires this week"), this);
     week_->setObjectName(QStringLiteral("flowWeek"));
     week_->setToolTip(tr("Include contracts expiring in the week of the selected session."));
+    auto* expiry_controls = new QWidget(this);
+    auto* expiry_layout = new QHBoxLayout(expiry_controls);
+    expiry_layout->setContentsMargins(0, 0, 0, 0);
+    exact_expiry_ = new QCheckBox(tr("Specific date"), expiry_controls);
+    exact_expiry_->setObjectName(QStringLiteral("flowExactExpiry"));
+    exact_expiry_->setToolTip(tr("Leave off to aggregate all expirations."));
+    expiration_ = new QDateEdit(expiry_controls);
+    expiration_->setObjectName(QStringLiteral("flowExpiration"));
+    expiration_->setAccessibleName(tr("Exact contract expiration"));
+    expiration_->setCalendarPopup(true);
+    expiration_->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
+    expiration_->setMinimumDate(session_->date());
+    expiration_->setDate(session_->date().addDays((5 - session_->date().dayOfWeek() + 7) % 7));
+    expiration_->setEnabled(false);
+    expiry_layout->addWidget(exact_expiry_);
+    expiry_layout->addWidget(expiration_);
     fields_ = {flow_field(tr("Session date (ET)"), session_, this), flow_field(tr("Ticker"), ticker_, this),
-               flow_field(tr("Min. premium (USD)"), premium_, this), flow_field(tr("Expiration"), week_, this)};
+               flow_field(tr("Min. premium (USD)"), premium_, this), flow_field(tr("Expiration"), week_, this),
+               flow_field(tr("Expiration filter"), expiry_controls, this)};
     filters_ = new QGridLayout;
     filters_->setContentsMargins(0, 0, 0, 0);
     filters_->setHorizontalSpacing(12);
@@ -189,7 +236,11 @@ void OptionsFlowScreen::build_ui() {
         if (i == 3 || (i >= 5 && i <= 7))
             table_->horizontalHeaderItem(i)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
     }
-    root->addWidget(table_, 1);
+    contents_ = new QStackedWidget(this);
+    chart_ = new OptionsFlowChart(contents_);
+    contents_->addWidget(table_);
+    contents_->addWidget(chart_);
+    root->addWidget(contents_, 1);
 
     auto* page_bar = new QHBoxLayout;
     timestamps_ = new QLabel(this);
@@ -224,13 +275,43 @@ void OptionsFlowScreen::hideEvent(QHideEvent* event) {
 
 void OptionsFlowScreen::arrange_filters(bool narrow) {
     narrow_ = narrow;
-    const int columns = narrow ? 2 : 4;
+    const bool analytics = chart_view();
+    const int columns = narrow ? 2 : analytics ? 3 : 4;
+    const QList<int> visible = analytics ? QList<int>{0, 1, 4} : QList<int>{0, 1, 2, 3};
     for (int i = 0; i < static_cast<int>(fields_.size()); ++i) {
         auto* field = fields_[static_cast<std::size_t>(i)];
-        filters_->setColumnStretch(i, i < columns ? 1 : 0);
         filters_->removeWidget(field);
-        filters_->addWidget(field, i / columns, i % columns);
+        field->setVisible(visible.contains(i));
+        filters_->setColumnStretch(i, i < columns ? 1 : 0);
     }
+    for (int i = 0; i < visible.size(); ++i) {
+        const int span = analytics && narrow && i == 2 ? 2 : 1;
+        filters_->addWidget(fields_[static_cast<std::size_t>(visible[i])], i / columns, i % columns, 1, span);
+    }
+}
+
+bool OptionsFlowScreen::chart_view() const {
+    return views_->currentIndex() != 0;
+}
+
+quantdata::AnalyticsKind OptionsFlowScreen::chart_kind() const {
+    return views_->currentIndex() == 1 ? quantdata::AnalyticsKind::Gamma : quantdata::AnalyticsKind::Drift;
+}
+
+quantdata::AnalyticsQuery OptionsFlowScreen::chart_query() const {
+    const auto ticker = ticker_->text().trimmed().toUpper();
+    return {ticker.isEmpty() ? QStringLiteral("SPY") : ticker, session_->date(),
+            exact_expiry_->isChecked() ? expiration_->date() : QDate{}};
+}
+
+void OptionsFlowScreen::switch_view() {
+    const bool analytics = chart_view();
+    contents_->setCurrentWidget(analytics ? static_cast<QWidget*>(chart_) : static_cast<QWidget*>(table_));
+    ticker_->setPlaceholderText(analytics ? tr("SPY (default)") : tr("All tickers"));
+    more_->setVisible(!analytics);
+    details_->setVisible(!analytics);
+    arrange_filters(narrow_);
+    reset_view();
 }
 
 bool OptionsFlowScreen::live() const {
@@ -254,17 +335,28 @@ void OptionsFlowScreen::reset_view() {
     table_->setRowCount(0);
     details_->clear();
     timestamps_->clear();
+    if (chart_view())
+        chart_->show_message(QString());
     if (!live()) {
         request_page(false);
         return;
     }
     const auto stored = client_->has_api_key();
     has_key_ = stored.is_ok() && stored.value();
-    if (stored.is_err())
+    if (chart_view()) {
+        status_->setText(tr("Quant Data · %1").arg(chart_query().ticker));
+        if (stored.is_err())
+            chart_->show_message(QString::fromStdString(stored.error()));
+        else if (!has_key_)
+            chart_->show_message(tr("Add your Quant Data API key to load this chart."));
+        else
+            chart_->show_message(tr("Refresh to request a chart for these filters."));
+    } else if (stored.is_err()) {
         status_->setText(QString::fromStdString(stored.error()));
-    else
+    } else {
         status_->setText(has_key_ ? tr("Quant Data · Refresh to request trades for these filters.")
                                   : tr("Quant Data · Add your provider API key to request trades."));
+    }
     update_controls();
 }
 
@@ -288,6 +380,18 @@ void OptionsFlowScreen::request_page(bool append) {
     }
     loading_ = true;
     update_controls();
+    if (chart_view()) {
+        const auto kind = chart_kind();
+        const auto request = chart_query();
+        if (!live()) {
+            accept_analytics(quantdata::sample_analytics(kind, request));
+            return;
+        }
+        status_->setText(tr("Quant Data · %1").arg(request.ticker));
+        chart_->show_message(tr("Loading chart data…"));
+        client_->fetch_analytics(kind, request);
+        return;
+    }
     if (!live()) {
         accept_page(quantdata::sample_page(query(), cursor_));
         return;
@@ -359,10 +463,40 @@ void OptionsFlowScreen::accept_page(const quantdata::FlowPage& page) {
     update_controls();
 }
 
+void OptionsFlowScreen::accept_analytics(const quantdata::AnalyticsPage& page) {
+    if (!page.error.isEmpty()) {
+        show_failure(page.error);
+        return;
+    }
+    chart_->show_page(chart_kind(), page);
+    const QString expiry =
+        page.expiration.isValid() ? tr("Expiry %1").arg(page.expiration.toString(Qt::ISODate)) : tr("All expirations");
+    const QString source = live() ? tr("Quant Data") : tr("Fictional sample");
+    status_->setText(tr("%1   ·   %2   ·   Session %3 ET   ·   %4")
+                         .arg(source, page.ticker, page.session_date.toString(Qt::ISODate), expiry));
+    static const QTimeZone eastern("America/New_York");
+    const QString as_of = page.as_of.isValid()
+                              ? page.as_of.toTimeZone(eastern).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
+                              : tr("unreported");
+    const QString quote_as_of =
+        page.quote_time.isValid() ? page.quote_time.toTimeZone(eastern).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
+                                  : tr("unreported");
+    timestamps_->setText(
+        tr("Data as of (ET) %1   ·   Quote as of (ET) %2   ·   Loaded (UTC) %3")
+            .arg(as_of, quote_as_of, QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))));
+    loading_ = false;
+    update_controls();
+}
+
 void OptionsFlowScreen::show_failure(const QString& message) {
     loading_ = false;
     automatic_->setChecked(false);
-    status_->setText((live() ? tr("Quant Data request failed · %1") : tr("Sample data · %1")).arg(message));
+    if (chart_view()) {
+        chart_->show_message(message);
+        status_->setText(live() ? tr("Quant Data · Chart unavailable") : tr("Sample data · Chart unavailable"));
+    } else {
+        status_->setText((live() ? tr("Quant Data request failed · %1") : tr("Sample data · %1")).arg(message));
+    }
     update_controls();
 }
 
@@ -391,6 +525,15 @@ void OptionsFlowScreen::update_controls() {
     more_->setEnabled(!loading_ && !cursor_.isEmpty());
     refresh_->setProperty("fincept_agent_risk", network ? QStringLiteral("spend") : QString());
     more_->setProperty("fincept_agent_risk", network ? QStringLiteral("spend") : QString());
+    if (chart_view()) {
+        automatic_->setToolTip(
+            tr("Request updated chart data every 30 seconds while visible. Provider usage applies."));
+        refresh_->setToolTip(network ? tr("Request chart data from your Quant Data account.")
+                                     : tr("Reload the fictional chart."));
+        return;
+    }
+    automatic_->setToolTip(
+        tr("Request the first page every 30 seconds while this screen is visible. Provider usage applies."));
     refresh_->setToolTip(network ? tr("Request the first page from your Quant Data account.")
                                  : tr("Reload the local sample trades."));
 }

@@ -37,7 +37,7 @@ inline bool fno_is_us_source(const QString& broker_id) {
 /// Databento and the free delayed chain serve US listed options (US dollars);
 /// every other source on this screen is an Indian broker's NSE / BSE chain (rupees).
 inline QString fno_chain_ccy(const QString& broker_id) {
-    return fno_is_us_source(broker_id) ? QStringLiteral("USD") : fno_ccy();
+    return fno_is_us_source(broker_id) || broker_id == QLatin1String("example_us") ? QStringLiteral("USD") : fno_ccy();
 }
 
 /// Open interest / contract counts (not money), abbreviated per the user's

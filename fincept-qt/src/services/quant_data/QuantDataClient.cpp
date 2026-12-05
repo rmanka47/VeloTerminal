@@ -9,6 +9,8 @@
 #include <QNetworkRequest>
 #include <QTimer>
 
+#include <utility>
+
 namespace fincept::services {
 namespace {
 
@@ -114,6 +116,29 @@ void QuantDataClient::fetch(const quantdata::FlowQuery& query, const QJsonArray&
         emit request_failed(invalid);
         return;
     }
+    post(quantdata::flow_endpoint(), quantdata::request_body(query, cursor),
+         [this](const QJsonObject& page) { emit response_received(page); });
+}
+
+void QuantDataClient::fetch_analytics(quantdata::AnalyticsKind kind, const quantdata::AnalyticsQuery& query) {
+    cancel();
+    const QString invalid = quantdata::validate_analytics(kind, query);
+    if (!invalid.isEmpty()) {
+        emit request_failed(invalid);
+        return;
+    }
+    post(quantdata::analytics_endpoint(kind), quantdata::analytics_request_body(kind, query),
+         [this, kind, query](const QJsonObject& payload) {
+             const auto page = quantdata::parse_analytics(kind, query, payload);
+             if (!page.error.isEmpty())
+                 emit request_failed(page.error);
+             else
+                 emit analytics_received(page);
+         });
+}
+
+void QuantDataClient::post(const QUrl& endpoint, const QJsonObject& payload,
+                           std::function<void(const QJsonObject&)> receive) {
     auto& store = SecureStorage::instance();
     const auto stored = store.read(kCredentialName);
     if (stored.failed()) {
@@ -121,11 +146,11 @@ void QuantDataClient::fetch(const quantdata::FlowQuery& query, const QJsonArray&
         return;
     }
     if (!stored.found() || !valid_key(stored.value)) {
-        emit request_failed(tr("Save a valid Quant Data API key before requesting options flow."));
+        emit request_failed(tr("Save a valid Quant Data API key before requesting provider data."));
         return;
     }
 
-    QNetworkRequest request(quantdata::flow_endpoint());
+    QNetworkRequest request(endpoint);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
     request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
@@ -138,14 +163,14 @@ void QuantDataClient::fetch(const quantdata::FlowQuery& query, const QJsonArray&
     request.setTransferTimeout(kRequestDeadlineMs);
 
     const auto generation = store.generation();
-    const QByteArray body = QJsonDocument(quantdata::request_body(query, cursor)).toJson(QJsonDocument::Compact);
+    const QByteArray body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
     auto* reply = network_->post(request, body);
     active_ = reply;
     reply->setReadBufferSize(kResponseLimit + 1);
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] {
         if (active_ == reply && reply->bytesAvailable() > kResponseLimit) {
             cancel();
-            emit request_failed(tr("The options-flow response exceeded the size limit."));
+            emit request_failed(tr("The Quant Data response exceeded the size limit."));
         }
     });
     QTimer::singleShot(kRequestDeadlineMs, this, [this, pending = QPointer<QNetworkReply>(reply)] {
@@ -154,7 +179,7 @@ void QuantDataClient::fetch(const quantdata::FlowQuery& query, const QJsonArray&
             emit request_failed(tr("The Quant Data request timed out."));
         }
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, generation] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, receive = std::move(receive)] {
         if (active_ != reply)
             return;
         active_.clear();
@@ -175,7 +200,7 @@ void QuantDataClient::fetch(const quantdata::FlowQuery& query, const QJsonArray&
             }
         }
         if (reply->bytesAvailable() > kResponseLimit) {
-            emit request_failed(tr("The options-flow response exceeded the size limit."));
+            emit request_failed(tr("The Quant Data response exceeded the size limit."));
             return;
         }
         const auto document = QJsonDocument::fromJson(reply->readAll());
@@ -183,7 +208,7 @@ void QuantDataClient::fetch(const quantdata::FlowQuery& query, const QJsonArray&
             emit request_failed(tr("Quant Data returned an invalid JSON response."));
             return;
         }
-        emit response_received(document.object());
+        receive(document.object());
     });
 }
 

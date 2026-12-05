@@ -55,6 +55,7 @@ namespace fincept::screens::fno {
 
 class FnoHeaderBar;
 class OptionChainTable;
+class ChainNodePanel;
 
 class ChainSubTab : public QWidget {
     Q_OBJECT
@@ -183,6 +184,7 @@ class ChainSubTab : public QWidget {
 
     FnoHeaderBar* header_ = nullptr;
     OptionChainTable* table_ = nullptr;
+    ChainNodePanel* nodes_ = nullptr;
     QStackedLayout* body_stack_ = nullptr; // table_ / skeleton_ / state_
     fincept::ui::LoadingSkeleton* skeleton_ = nullptr;
     fincept::ui::EmptyState* state_ = nullptr;

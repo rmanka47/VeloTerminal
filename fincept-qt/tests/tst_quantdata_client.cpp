@@ -1,3 +1,4 @@
+#include "services/quant_data/QuantDataAnalytics.h"
 #include "services/quant_data/QuantDataClient.h"
 #include "services/quant_data/QuantDataFlow.h"
 #include "storage/secure/SecureStorage.h"
@@ -150,6 +151,53 @@ class TestQuantDataClient : public QObject {
         QTRY_COMPARE(failure.size(), 2);
         QCOMPARE(network.calls, 2);
         QCOMPARE(success.size(), 0);
+    }
+
+    void authenticated_analytics_and_request_isolation() {
+        RecordingNetwork network;
+        QuantDataClient client(network);
+        QSignalSpy failure(&client, &QuantDataClient::request_failed);
+        QSignalSpy analytics(&client, &QuantDataClient::analytics_received);
+        QSignalSpy tape(&client, &QuantDataClient::response_received);
+        quantdata::AnalyticsQuery query;
+        query.ticker = "SPX";
+        query.session_date = QDate(2026, 5, 13);
+
+        client.fetch_analytics(quantdata::AnalyticsKind::Gamma, query);
+        QTRY_COMPARE(failure.size(), 1);
+        QCOMPARE(network.calls, 0);
+        const QByteArray key = "fixture-only-analytics";
+        QVERIFY(client.save_api_key(QString::fromLatin1(key)).is_ok());
+
+        client.fetch_analytics(quantdata::AnalyticsKind::Gamma, query);
+        QCOMPARE(network.calls, 1);
+        QCOMPARE(network.operation, QNetworkAccessManager::PostOperation);
+        QCOMPARE(network.request.url(), quantdata::analytics_endpoint(quantdata::AnalyticsKind::Gamma));
+        QCOMPARE(network.request.rawHeader("Authorization"), "Bearer " + key);
+        QCOMPARE(network.request.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
+                 int(QNetworkRequest::ManualRedirectPolicy));
+        QCOMPARE(QJsonDocument::fromJson(network.body).object(),
+                 quantdata::analytics_request_body(quantdata::AnalyticsKind::Gamma, query));
+        QVERIFY(!network.body.contains(key));
+        network.reply->complete(403, "{\"message\":\"echoed-" + key + "\"}");
+        QTRY_COMPARE(failure.size(), 2);
+        QVERIFY(!failure.last().at(0).toString().contains(QString::fromLatin1(key)));
+        QCOMPARE(analytics.size(), 0);
+
+        client.fetch_analytics(quantdata::AnalyticsKind::Nodes, query);
+        QCOMPARE(network.calls, 2);
+        client.fetch_analytics(quantdata::AnalyticsKind::Drift, query);
+        QCOMPARE(network.calls, 3);
+        QCOMPARE(network.request.url(), quantdata::analytics_endpoint(quantdata::AnalyticsKind::Drift));
+        network.reply->complete(200, R"({"data":{"1778680800000":{"netCallPremium":25,"netPutPremium":-10}}})");
+        QTRY_COMPARE(analytics.size(), 1);
+        const auto page = analytics.first().at(0).value<quantdata::AnalyticsPage>();
+        QVERIFY2(page.error.isEmpty(), qPrintable(page.error));
+        QCOMPARE(page.drift.size(), 1);
+        QCOMPARE(page.drift.front().calls, 25.);
+        QCOMPARE(page.drift.front().puts, -10.);
+        QCOMPARE(failure.size(), 2);
+        QCOMPARE(tape.size(), 0);
     }
 
     void cancel_and_reuse() {

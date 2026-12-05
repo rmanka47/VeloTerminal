@@ -14,6 +14,7 @@
 #include "services/options/OptionChainTypes.h"
 
 #include <QAbstractTableModel>
+#include <QMap>
 #include <QString>
 #include <QVector>
 
@@ -31,6 +32,7 @@ class OptionChainModel : public QAbstractTableModel {
         ColCeLtp,
         // Strike pivot
         ColStrike,
+        ColGex,
         // PE side
         ColPeLtp,
         ColPeIv,
@@ -68,6 +70,10 @@ class OptionChainModel : public QAbstractTableModel {
     /// expiry, or for the very first publish.
     void set_chain(const fincept::services::options::OptionChain& chain);
 
+    // US option strikes are expressed in thousandths of a dollar in OCC identifiers.
+    static qint64 strike_key(double strike) { return qRound64(strike * 1000.0); }
+    void set_exposure_levels(const QMap<qint64, double>& levels);
+
     /// Targeted update for a single token (Phase 3 WS path). Walks the chain
     /// once to find the row carrying this token and emits dataChanged for
     /// just the OI/LTP/IV columns on that side. No-op if token isn't present.
@@ -77,6 +83,7 @@ class OptionChainModel : public QAbstractTableModel {
 
   private:
     fincept::services::options::OptionChain chain_;
+    QMap<qint64, double> levels_;
     double max_ce_oi_ = 0;
     double max_pe_oi_ = 0;
     void recompute_oi_bounds();

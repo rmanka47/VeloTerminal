@@ -6,6 +6,7 @@
 #include "core/symbol/SymbolContext.h"
 #include "datahub/DataHub.h"
 #include "datahub/DataHubMetaTypes.h"
+#include "screens/fno/ChainNodePanel.h"
 #include "screens/fno/FnoFormat.h"
 #include "screens/fno/FnoHeaderBar.h"
 #include "screens/fno/OptionChainModel.h"
@@ -281,6 +282,8 @@ ChainSubTab::ChainSubTab(QWidget* parent) : QWidget(parent) {
     body_stack_->addWidget(state_);
     body_stack_->setCurrentWidget(skeleton_);
 
+    nodes_ = new ChainNodePanel(table_, false, this);
+    root->addWidget(nodes_);
     root->addWidget(body_wrap, 1);
 
     // ── Wire signals ──────────────────────────────────────────────────────
@@ -497,12 +500,14 @@ void ChainSubTab::retranslateUi() {
 }
 
 void ChainSubTab::on_broker_changed(const QString& broker_id) {
+    nodes_->clear_context();
     LOG_DEBUG("FnoChain", QString("on_broker_changed: '%1'").arg(broker_id));
     last_broker_ = broker_id;
     rebuild_picker_for_broker(broker_id, /*keep_selection*/ true);
 }
 
 void ChainSubTab::on_underlying_changed(const QString& underlying) {
+    nodes_->clear_context();
     last_underlying_ = underlying;
     const QString source = header_->broker_id();
     if (source == fno_free_source()) {
@@ -556,6 +561,7 @@ void ChainSubTab::on_underlying_changed(const QString& underlying) {
 }
 
 void ChainSubTab::on_expiry_changed(const QString& expiry) {
+    nodes_->clear_context();
     last_expiry_ = expiry;
     if (header_->broker_id() == fno_free_source()) {
         // Every expiry of the free chain is already held: convert, no fetch.
@@ -1298,6 +1304,7 @@ void ChainSubTab::set_status(FnoChainStatus status, const QString& reason) {
 }
 
 void ChainSubTab::show_loading(const QString& caption) {
+    nodes_->clear_context();
     skeleton_->set_message(caption);
     body_stack_->setCurrentWidget(skeleton_);
     if (header_)
@@ -1307,6 +1314,7 @@ void ChainSubTab::show_loading(const QString& caption) {
 
 void ChainSubTab::show_state(const fincept::ui::EmptyState::Spec& spec, std::function<void()> primary,
                              std::function<void()> secondary) {
+    nodes_->clear_context();
     state_->apply(spec);
     state_primary_ = std::move(primary);
     state_secondary_ = std::move(secondary);
@@ -1358,6 +1366,10 @@ void ChainSubTab::show_requirement(const fincept::ui::RequirementStatus& status,
 }
 
 void ChainSubTab::hide_empty_state() {
+    const auto& chain = table_->chain_model()->chain();
+    const bool retrieval_date = chain.broker_id == QLatin1String("databento") ||
+                                (chain.broker_id == fno_free_source() && (!free_chain_ || !free_chain_->quote_time.isValid()));
+    nodes_->set_chain_context(chain, retrieval_date);
     if (table_ && body_stack_)
         body_stack_->setCurrentWidget(table_);
     set_status(FnoChainStatus::Ready, QString());

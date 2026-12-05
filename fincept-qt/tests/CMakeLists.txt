@@ -1218,8 +1218,13 @@ fincept_add_test(tst_quantdata_flow
     tst_quantdata_flow.cpp
     "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataFlow.cpp")
 
+fincept_add_test(tst_quantdata_analytics
+    tst_quantdata_analytics.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataAnalytics.cpp")
+
 fincept_add_test(tst_quantdata_client
     tst_quantdata_client.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataAnalytics.cpp"
     "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataClient.cpp"
     "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataFlow.cpp"
     "${PROJECT_SOURCE_DIR}/src/storage/secure/SecureStorage.cpp"

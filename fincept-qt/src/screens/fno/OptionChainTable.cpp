@@ -112,6 +112,7 @@ class ChainCellDelegate : public QStyledItemDelegate {
 OptionChainTable::OptionChainTable(QWidget* parent) : QTableView(parent) {
     model_ = new OptionChainModel(this);
     setModel(model_);
+    setColumnHidden(OptionChainModel::ColGex, true);
     setItemDelegate(new ChainCellDelegate(this));
 
     setShowGrid(false);

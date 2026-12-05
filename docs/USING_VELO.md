@@ -29,6 +29,23 @@ Compare **Latest trade (ET)** with **Retrieved (UTC)**. A freshly fetched histor
 
 The Quant Data screen reads options activity. Your equity quotes and broker orders continue to use the accounts configured in **Equity Trading**. Quant Data manages subscriptions and exchange agreements. [Quant Data’s API plans](https://quantdata.us/api) · [Consolidated options flow](https://quantdata.us/api/docs/endpoints/order-flow-consolidated)
 
+### Price & Gamma and Net Drift
+
+In **Options Flow**, choose **Sample data** and select a chart. Try **SPY** or **SPX**. Switch to **Quant Data** when you have API access, enter the ticker and session you want, and refresh the selected view.
+
+- **Price & Gamma** marks the underlying price on a chart of net gamma exposure at each option strike. The bar length shows dollars of exposure per 1% move in the underlying. For example, if the price marker is $598 and a large bar is at $600, that concentration is $2 above the underlying. Positive and negative bars show the sign of the reported exposure. Turn on **Specific date** to limit the chart to one expiration.
+- **Net Drift** tracks two running totals for the selected session. One sums net call premium, and the other sums net put premium. If the call line rises by $100,000, the provider classified $100,000 more call premium as buyer-initiated than seller-initiated over that interval. Both lines can rise together. The chart uses five-minute buckets and shows the underlying price on a separate axis when the provider includes it.
+
+The session date identifies the trading day. On a historical session the figures describe that day even if you refresh now. [Quant Data exposure by strike](https://quantdata.us/api/docs/endpoints/exposure-by-strike) · [Quant Data net drift](https://quantdata.us/api/docs/endpoints/net-drift)
+
+### Option nodes on the F&O chart and chain
+
+Open **F&O → Chain → Sample chart & chain**. Choose **SPX** to try a futures overlay. Choose **SPY** for an ETF chart. Velo draws up to five horizontal lines at the listed strikes with the largest absolute net gamma for the selected expiration. Find the same strike in the chain to read its signed net GEX in dollars per 1% move. Those lines show one snapshot across the chart. Price can move through them in either direction.
+
+With your Quant Data key saved in Options Flow, load a U.S. option chain under the free delayed source, expand **Price chart & GEX levels** and click **Load Quant Data snapshot**. Velo requests exposure for the chain’s symbol, quoted trading session and expiration. When a chain supplies only its download time, as the current Databento chain does, Velo leaves the overlay unavailable. You can still select a session explicitly in Options Flow. Five-minute candles come from Yahoo Finance and may be delayed. The chart shows the last bar time and identifies when the exact exposure time is unavailable.
+
+On an **SPX** or **NDX** chain, the chart instrument menu also offers **ES** or **NQ** futures, respectively. For example, if ES closed 12 points above SPX in the same five-minute bar, Velo draws the 6000 SPX node at approximately 6012 on ES. The chain keeps the original 6000 strike. The chart labels this estimate and requires matching bar times.
+
 ## Try a paper trade without spending money
 
 Suppose you want to see how a small price change affects one share. This exercise uses the built-in paper account, virtual cash and a public quote.

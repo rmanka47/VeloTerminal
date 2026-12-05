@@ -1,12 +1,15 @@
 #pragma once
 
 #include "core/result/Result.h"
+#include "services/quant_data/QuantDataAnalytics.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
 #include <QString>
+
+#include <functional>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -31,13 +34,17 @@ class QuantDataClient : public QObject {
     Result<void> remove_api_key();
 
     void fetch(const quantdata::FlowQuery& query, const QJsonArray& cursor = {});
+    void fetch_analytics(quantdata::AnalyticsKind kind, const quantdata::AnalyticsQuery& query);
     void cancel();
 
   signals:
     void response_received(const QJsonObject& page);
+    void analytics_received(const fincept::quantdata::AnalyticsPage& page);
     void request_failed(const QString& message);
 
   private:
+    void post(const QUrl& endpoint, const QJsonObject& body, std::function<void(const QJsonObject&)> receive);
+
     QNetworkAccessManager* network_;
     QPointer<QNetworkReply> active_;
 };

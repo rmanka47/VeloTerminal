@@ -33,7 +33,7 @@ if(WIN32 AND CMAKE_HOST_WIN32)
     unset(_fincept_sdk_dirs)
 endif()
 
-project(VeloTerminal VERSION 4.6.0 LANGUAGES C CXX)
+project(VeloTerminal VERSION 4.7.0 LANGUAGES C CXX)
 
 # Strip C/C++ flags out of RC invocations — rc.exe only understands /D, /I, /fo.
 if(WIN32)
@@ -1406,6 +1406,7 @@ set(SERVICE_SOURCES
     src/services/fincept_data/FinceptDataParse.cpp
     src/services/fincept_data/FinceptDataService.cpp
     src/services/quant_data/QuantDataFlow.cpp
+    src/services/quant_data/QuantDataAnalytics.cpp
     src/services/quant_data/QuantDataClient.cpp
     src/services/options/OptionChainService.cpp
     src/services/options/OISnapshotter.cpp
@@ -2219,6 +2220,7 @@ set(SCREEN_SOURCES
 
     # Derivatives Pricing
     src/screens/options_flow/OptionsFlowScreen.cpp
+    src/screens/options_flow/OptionsFlowChart.cpp
     src/screens/derivatives/DerivativesScreen.cpp
     src/screens/derivatives/DerivCommon.cpp
     src/screens/derivatives/DerivPricerPage.cpp
@@ -2239,6 +2241,7 @@ set(SCREEN_SOURCES
     src/screens/fno/OptionChainModel.cpp
     src/screens/fno/OptionChainTable.cpp
     src/screens/fno/ChainSubTab.cpp
+    src/screens/fno/ChainNodePanel.cpp
     src/screens/fno/BuilderSubTab.cpp
     src/screens/fno/BuilderAnalyticsRibbon.cpp
     src/screens/fno/TemplatePickerPanel.cpp
@@ -2922,6 +2925,7 @@ set_source_files_properties(
     src/screens/docs/DocsScreen_Pages_Trading.cpp
     src/screens/docs/DocsScreen_Pages_Data.cpp
     src/screens/options_flow/OptionsFlowScreen.cpp
+    src/screens/options_flow/OptionsFlowChart.cpp
     src/screens/derivatives/DerivativesScreen.cpp
     src/screens/derivatives/DerivCommon.cpp
     src/screens/derivatives/DerivPricerPage.cpp
@@ -2938,6 +2942,7 @@ set_source_files_properties(
     src/screens/fno/OptionChainModel.cpp
     src/screens/fno/OptionChainTable.cpp
     src/screens/fno/ChainSubTab.cpp
+    src/screens/fno/ChainNodePanel.cpp
     src/screens/fno/BuilderSubTab.cpp
     src/screens/fno/BuilderAnalyticsRibbon.cpp
     src/screens/fno/TemplatePickerPanel.cpp
@@ -3380,6 +3385,7 @@ set_source_files_properties(
 # Logger::State. GCC accepts that only in a file compiled on its own: pulled into a unity
 # batch it is an included file and -Wsubobject-linkage fires (an error in CI).
 set_source_files_properties(src/core/logging/Logger.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
+set_source_files_properties(src/services/quant_data/QuantDataAnalytics.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION TRUE)
 
 # Resource files are compiled by an explicit rcc rule, one source each, outside the unity
 # batches. Every compiled .qrc defines the same file-local names (qt_resource_data,

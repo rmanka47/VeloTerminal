@@ -146,6 +146,12 @@ QWidget* DocsScreen::page_fno() {
                                 "■  FII/DII — institutional flow charts\n"
                                 "■  Screener — scan the derivatives universe for set-ups\n"
                                 "■  Positions — your open F&O positions")},
+            {tr("OPTION NODES"), tr("Open Sample chart & chain in the Chain tab to compare price with the five listed strikes "
+                                     "with the largest absolute net gamma. The chart and chain use the same "
+                                     "strike levels for the selected expiration. In a dated US chain from the free delayed source, open "
+                                     "Price chart & GEX levels and choose Load Quant Data snapshot after saving your key in Options Flow.")},
+            {tr("RELATED CHARTS"), tr("Open Options Flow from the command palette to see the underlying price "
+                                       "against gamma exposure by strike, or track net call and put premium in Net Drift.")},
             {tr("SYMBOL LINKING"), tr("F&O joins colour link groups, so the underlying follows the linked panels.")},
         });
 }

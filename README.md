@@ -10,7 +10,7 @@ On a 64-bit Intel or AMD Windows PC, download the installer, double-click it and
 
 [Windows installer and matching source](https://github.com/rmanka47/VeloTerminal/releases/latest)
 
-Version 4.6.0 adds **Options Flow**. Press **Ctrl+Shift+P**, search for **Options Flow**, and explore the sample trades. To use your own Quant Data API subscription later, follow the [Options Flow guide](docs/USING_VELO.md#options-flow).
+Version 4.7.0 adds **Price & Gamma** and **Net Drift** in Options Flow, plus **Option Nodes** on the F&O chart and chain. Press **Ctrl+Shift+P** and search for **Options Flow** or **F&O** to try the fictional examples. [Quant Data views and setup](docs/USING_VELO.md#options-flow)
 
 ## What you can do
 

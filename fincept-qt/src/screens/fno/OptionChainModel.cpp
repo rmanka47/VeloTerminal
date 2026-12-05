@@ -6,6 +6,7 @@
 #include "ui/theme/Theme.h"
 
 #include <QColor>
+#include <QLocale>
 
 #include <cmath>
 
@@ -71,6 +72,23 @@ QVariant OptionChainModel::data(const QModelIndex& index, int role) const {
     const OptionChainRow& r = chain_.rows.at(index.row());
     const int col = index.column();
 
+    if (col == ColGex) {
+        const auto node = levels_.constFind(strike_key(r.strike));
+        if (role == Qt::TextAlignmentRole)
+            return int(Qt::AlignRight | Qt::AlignVCenter);
+        if (node != levels_.cend()) {
+            if (role == Qt::DisplayRole)
+                return (*node > 0 ? QStringLiteral("+") : QString()) +
+                       ui::formatting::compact(*node, ui::formatting::Compact::FromSettings, QStringLiteral("USD"));
+            if (role == Qt::ToolTipRole)
+                return tr("Net gamma exposure per 1% move: %1 USD").arg(QLocale().toString(*node, 'f', 2));
+            if (role == Qt::ForegroundRole)
+                return QColor(*node > 0 ? ui::colors::POSITIVE() : ui::colors::NEGATIVE());
+        }
+        if (role == Qt::DisplayRole)
+            return QString();
+    }
+
     if (role == StrikeRole)
         return r.strike;
     if (role == IsAtmRole)
@@ -128,6 +146,8 @@ QVariant OptionChainModel::data(const QModelIndex& index, int role) const {
         case ColCeLtp:
             return ocm_fmt_price(r.ce_quote.ltp, ccy);
         case ColStrike:
+            if (strike_key(r.strike) % 10 != 0)
+                return QString::number(r.strike, 'f', 3);
             return fincept::services::options::format_strike(r.strike);
         case ColPeLtp:
             return ocm_fmt_price(r.pe_quote.ltp, ccy);
@@ -152,7 +172,7 @@ QVariant OptionChainModel::headerData(int section, Qt::Orientation orient, int r
     // Databento's US options) as the user's settings print it.
     const QString ltp = fincept::ui::formatting::header(tr("LTP"), fno_chain_ccy(chain_.broker_id));
     const QString headers[ColCount] = {
-        tr("OI"), tr("Chg OI"), tr("Volume"), tr("IV"),     ltp, tr("Strike"),
+        tr("OI"), tr("Chg OI"), tr("Volume"), tr("IV"),     ltp, tr("Strike"), tr("GEX / 1%"),
         ltp,      tr("IV"),     tr("Volume"), tr("Chg OI"), tr("OI"),
     };
     if (section < 0 || section >= ColCount)
@@ -161,6 +181,8 @@ QVariant OptionChainModel::headerData(int section, Qt::Orientation orient, int r
 }
 
 void OptionChainModel::set_chain(const OptionChain& chain) {
+    if (chain.broker_id != chain_.broker_id || chain.underlying != chain_.underlying || chain.expiry != chain_.expiry)
+        levels_.clear();
     // When the strike/token structure is unchanged (same expiry republished —
     // e.g. a WS-driven live re-publish or a periodic reconcile), merge in place
     // and repaint instead of resetting the model. A full reset would drop the
@@ -196,6 +218,14 @@ void OptionChainModel::set_chain(const OptionChain& chain) {
     chain_ = chain;
     recompute_oi_bounds();
     endResetModel();
+}
+
+void OptionChainModel::set_exposure_levels(const QMap<qint64, double>& levels) {
+    if (levels_ == levels)
+        return;
+    levels_ = levels;
+    if (rowCount() > 0)
+        emit dataChanged(index(0, ColGex), index(rowCount() - 1, ColGex));
 }
 
 void OptionChainModel::update_leg_quote(qint64 token, const BrokerQuote& q) {

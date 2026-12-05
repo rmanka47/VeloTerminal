@@ -1,5 +1,6 @@
 #pragma once
 
+#include "services/quant_data/QuantDataAnalytics.h"
 #include "services/quant_data/QuantDataFlow.h"
 
 #include <QSet>
@@ -17,6 +18,8 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QResizeEvent;
+class QStackedWidget;
+class QTabBar;
 class QTableWidget;
 class QTimer;
 
@@ -25,6 +28,8 @@ class QuantDataClient;
 }
 
 namespace fincept::screens {
+
+class OptionsFlowChart;
 
 class OptionsFlowScreen : public QWidget {
     Q_OBJECT
@@ -39,6 +44,11 @@ class OptionsFlowScreen : public QWidget {
   private:
     void build_ui();
     void arrange_filters(bool narrow);
+    void switch_view();
+    void accept_analytics(const quantdata::AnalyticsPage& page);
+    bool chart_view() const;
+    quantdata::AnalyticsKind chart_kind() const;
+    quantdata::AnalyticsQuery chart_query() const;
     void reset_view();
     void request_page(bool append);
     void accept_page(const quantdata::FlowPage& page);
@@ -60,7 +70,12 @@ class OptionsFlowScreen : public QWidget {
     QDoubleSpinBox* premium_ = nullptr;
     QCheckBox* week_ = nullptr;
     QGridLayout* filters_ = nullptr;
-    std::array<QWidget*, 4> fields_{};
+    std::array<QWidget*, 5> fields_{};
+    QTabBar* views_ = nullptr;
+    QStackedWidget* contents_ = nullptr;
+    OptionsFlowChart* chart_ = nullptr;
+    QCheckBox* exact_expiry_ = nullptr;
+    QDateEdit* expiration_ = nullptr;
     QTableWidget* table_ = nullptr;
     QLabel* status_ = nullptr;
     QLabel* timestamps_ = nullptr;
