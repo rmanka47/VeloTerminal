@@ -53,7 +53,7 @@ class GammaStrikePlot final : public QWidget {
   public:
     explicit GammaStrikePlot(QWidget* parent) : QWidget(parent) {
         setObjectName(QStringLiteral("flowGammaPlot"));
-        setAccessibleName(tr("Net gamma exposure by strike"));
+        setAccessibleName(tr("Open-interest net gamma exposure by strike"));
         setMouseTracking(true);
         setFocusPolicy(Qt::StrongFocus);
         connect(&ui::ThemeManager::instance(), &ui::ThemeManager::theme_changed, this, qOverload<>(&QWidget::update));
@@ -184,7 +184,7 @@ class GammaStrikePlot final : public QWidget {
         p.restore();
         if (spot_) {
             const auto x = x_at(*spot_);
-            const QString tag = tr("Spot %1").arg(dollars(*spot_));
+            const QString tag = tr("GEX ref. %1").arg(dollars(*spot_));
             const qreal w = fm.horizontalAdvance(tag) + 12;
             const qreal label_x = std::clamp(x - w / 2.0, 0.0, std::max(0.0, width() - w));
             const QRectF box(label_x, line + 8, w, line + 4);
@@ -229,7 +229,7 @@ OptionsFlowChart::OptionsFlowChart(QWidget* parent) : QWidget(parent) {
     drift_->set_show_legend(true);
     drift_->set_show_mode_buttons(false);
     drift_->set_tick_time_formatter(bucket_label);
-    drift_->set_time_formatter([](double ms) { return tr("%1 ET · bucket starts").arg(bucket_label(ms)); });
+    drift_->set_time_formatter([](double ms) { return tr("%1 ET · minute starts").arg(bucket_label(ms)); });
     drift_->set_value_formatter(ui::TimeSeriesChart::Axis::Left, compact_dollars);
     drift_->set_value_formatter(ui::TimeSeriesChart::Axis::Right, [](double value) { return dollars(value); });
     message_ = new QLabel(stack_);
@@ -287,24 +287,28 @@ void OptionsFlowChart::show_page(AnalyticsKind kind, const quantdata::AnalyticsP
         show_gamma();
     } else {
         if (page_.drift.isEmpty()) {
-            show_message(tr("No net premium was reported for this session and expiration."));
+            show_message(tr("No net premium was reported for this ticker and session."));
             return;
         }
         show_drift();
     }
+    const auto price = page_.spot ? dollars(*page_.spot) : tr("unavailable");
     heading_->setText(
-        tr("%1   ·   Underlying %2").arg(page_.ticker, page_.spot ? dollars(*page_.spot) : tr("price unavailable")));
+        (kind_ == AnalyticsKind::Gamma ? tr("%1   ·   GEX reference price %2") : tr("%1   ·   Last minute close %2"))
+            .arg(page_.ticker, price));
 }
 
 void OptionsFlowChart::show_gamma() {
     std::sort(page_.strikes.begin(), page_.strikes.end(),
               [](const auto& a, const auto& b) { return a.strike < b.strike; });
     gamma_->set_data(page_.strikes, page_.spot);
-    gamma_->setAccessibleDescription(tr("%1, %2 strikes. Signed net gamma in USD per 1% price move. Use the left and "
-                                        "right arrow keys to inspect strikes.")
-                                         .arg(page_.ticker)
-                                         .arg(page_.strikes.size()));
-    axes_->setText(tr("Net gamma exposure by strike   ·   USD per 1% underlying move"));
+    gamma_->setAccessibleDescription(
+        tr("%1, %2 strikes. Signed open-interest net gamma in USD per 1% price move. Use the left and "
+           "right arrow keys to inspect strikes.")
+            .arg(page_.ticker)
+            .arg(page_.strikes.size()));
+    axes_->setText(tr("Open-interest net gamma   ·   USD per 1% underlying move   ·   Index reference prices use the "
+                      "at-the-money strike."));
     stack_->setCurrentWidget(gamma_);
     int initial = 0;
     if (page_.spot) {
@@ -318,7 +322,7 @@ void OptionsFlowChart::show_gamma() {
 
 void OptionsFlowChart::show_drift() {
     drift_->clear();
-    drift_->set_title(tr("Net Drift"));
+    drift_->set_title(tr("Net Premium"));
     using Chart = ui::TimeSeriesChart;
     Chart::SeriesSpec calls, puts, spot;
     calls.name = tr("Calls (USD)");
@@ -326,7 +330,7 @@ void OptionsFlowChart::show_drift() {
     puts.name = tr("Puts (USD)");
     puts.color = Chart::ColorRole::Palette;
     puts.palette_index = 3;
-    spot.name = tr("Underlying (USD)");
+    spot.name = tr("Minute close (USD)");
     spot.color = Chart::ColorRole::Warning;
     spot.axis = Chart::Axis::Right;
     spot.dashed = true;
@@ -335,11 +339,11 @@ void OptionsFlowChart::show_drift() {
     ui::chart_ranges::Extent premium;
     premium.take(0.0);
     const double unavailable = std::numeric_limits<double>::quiet_NaN();
-    constexpr double five_minutes = 5.0 * 60.0 * 1000.0;
+    constexpr double minute_ms = 60.0 * 1000.0;
     for (const auto& bucket : page_.drift) {
         const auto x = static_cast<double>(bucket.time.toMSecsSinceEpoch());
-        if (!calls.points.isEmpty() && x - calls.points.last().x() > five_minutes) {
-            const QPointF gap(calls.points.last().x() + five_minutes, unavailable);
+        if (!calls.points.isEmpty() && x - calls.points.last().x() > minute_ms) {
+            const QPointF gap(calls.points.last().x() + minute_ms, unavailable);
             calls.points.append(gap);
             puts.points.append(gap);
             spot.points.append(gap);
@@ -359,10 +363,10 @@ void OptionsFlowChart::show_drift() {
     const double pad = std::max(0.01, (premium.hi - premium.lo) * 0.07);
     drift_->set_y_range(0, Chart::Axis::Left, premium.lo - pad, premium.hi + pad);
     drift_->add_hline(0, tr("Zero net premium"), Chart::ColorRole::Muted);
-    axes_->setText(has_price ? tr("Left: session net premium (USD)   ·   Right: underlying price (USD)   ·   "
-                                  "Five-minute bucket starts (ET)")
-                             : tr("Session net premium (USD)   ·   Five-minute bucket starts (ET)"));
-    drift_->setAccessibleDescription(tr("%1, %2 five-minute buckets. Cumulative call and put net premium in USD. Use "
+    axes_->setText(has_price ? tr("Cumulative net premium (USD, left)   ·   Minute close (USD, right)   ·   "
+                                  "Ask-side minus bid-side by minute (ET)")
+                             : tr("Cumulative net premium (USD)   ·   Ask-side minus bid-side by minute (ET)"));
+    drift_->setAccessibleDescription(tr("%1, %2 one-minute ticks. Cumulative call and put net premium in USD. Use "
                                         "the left and right arrow keys to inspect.")
                                          .arg(page_.ticker)
                                          .arg(page_.drift.size()));
@@ -383,7 +387,7 @@ void OptionsFlowChart::select_point(int index) {
                               .arg(dollars(s.strike, fractional_cent ? 3 : 2), dollars(*s.gex)));
     } else {
         const auto& p = page_.drift[index];
-        readout_->setText(tr("%1 ET   ·   Calls %2   ·   Puts %3   ·   Underlying %4")
+        readout_->setText(tr("%1 ET   ·   Calls %2   ·   Puts %3   ·   Minute close %4")
                               .arg(bucket_label(p.time.toMSecsSinceEpoch()), dollars(p.calls), dollars(p.puts),
                                    p.spot ? dollars(*p.spot) : QStringLiteral("—")));
     }

@@ -10,7 +10,7 @@ On a 64-bit Intel or AMD Windows PC, download the installer, double-click it and
 
 [Windows installer and matching source](https://github.com/rmanka47/VeloTerminal/releases/latest)
 
-Version 4.7.0 adds **Price & Gamma** and **Net Drift** in Options Flow, plus **Option Nodes** on the F&O chart and chain. Press **Ctrl+Shift+P** and search for **Options Flow** or **F&O** to try the fictional examples. [Quant Data views and setup](docs/USING_VELO.md#options-flow)
+Version 4.8.0 connects **Unusual Whales** to Options Flow and the F&O chart. Open **Options Flow** for flow alerts, gamma by strike, net premium, a searchable data explorer and live streams. Open **F&O → Chain → Sample chart & chain** to try the ES and NQ overlays without a key. [Setup and examples](docs/USING_VELO.md#options-flow) · [Complete coverage](docs/UNUSUAL_WHALES.md)
 
 ## What you can do
 

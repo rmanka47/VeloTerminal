@@ -1224,12 +1224,39 @@ fincept_add_test(tst_quantdata_analytics
 
 fincept_add_test(tst_quantdata_client
     tst_quantdata_client.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesAccountActions.cpp"
     "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataAnalytics.cpp"
     "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataClient.cpp"
     "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataFlow.cpp"
     "${PROJECT_SOURCE_DIR}/src/storage/secure/SecureStorage.cpp"
     "${PROJECT_SOURCE_DIR}/src/core/logging/Logger.cpp")
 target_link_libraries(tst_quantdata_client PRIVATE Qt6::Network)
+
+qt6_add_resources(_UW_EXPLORER_TEST_RESOURCES "${PROJECT_SOURCE_DIR}/resources/unusual_whales/unusual_whales.qrc")
+fincept_add_test(tst_unusualwhales_explorer
+    tst_unusualwhales_explorer.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesExplorerData.cpp"
+    ${_UW_EXPLORER_TEST_RESOURCES})
+
+fincept_add_test(tst_unusual_whales_futures
+    tst_unusual_whales_futures.cpp
+    "${PROJECT_SOURCE_DIR}/src/screens/fno/UnusualWhalesFutures.cpp")
+
+fincept_add_test(tst_unusual_whales_full_tape
+    tst_unusual_whales_full_tape.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/FullTapeDownload.cpp"
+    "${PROJECT_SOURCE_DIR}/src/storage/secure/SecureStorage.cpp"
+    "${PROJECT_SOURCE_DIR}/src/core/logging/Logger.cpp")
+target_link_libraries(tst_unusual_whales_full_tape PRIVATE Qt6::Network)
+
+fincept_add_test(tst_unusual_whales_accounts
+    tst_unusual_whales_accounts.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesAccountActions.cpp")
+
+fincept_add_test(tst_unusual_whales_stream tst_unusual_whales_stream.cpp)
+fincept_add_test(tst_unusualwhales_chatdraft
+    tst_unusualwhales_chatdraft.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesChatDraft.cpp")
 
 # One target that builds every suite and nothing of the app:
 #   cmake --build <build> --target fincept_unit_tests && ctest --test-dir <build>

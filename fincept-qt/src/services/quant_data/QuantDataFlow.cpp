@@ -1,11 +1,15 @@
 #include "services/quant_data/QuantDataFlow.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QTimeZone>
+#include <QUrlQuery>
 
 #include <cmath>
+#include <limits>
+#include <utility>
 
 namespace fincept::quantdata {
 namespace {
@@ -24,72 +28,106 @@ QDate end_of_week(QDate date) {
 }
 
 std::optional<double> number(const QJsonValue& value) {
-    if (value.isDouble() && std::isfinite(value.toDouble()))
-        return value.toDouble();
-    return {};
+    bool ok = value.isDouble();
+    const double result = value.isString() ? value.toString().toDouble(&ok) : value.toDouble();
+    return ok && std::isfinite(result) && result >= 0 ? std::optional(result) : std::nullopt;
 }
 
 std::optional<qint64> count(const QJsonValue& value) {
-    const qint64 result = value.toInteger(-1);
-    if (result >= 0)
-        return result;
+    bool ok = false;
+    const auto n = value.isString() ? value.toString().toLongLong(&ok) : value.toInteger(-1);
+    if (n >= 0 && (!value.isString() || ok))
+        return n;
     return {};
 }
 
-FlowTrade parse_trade(const QJsonObject& item) {
+std::optional<bool> flag(const QJsonValue& value) {
+    return value.isBool() ? std::optional(value.toBool()) : std::nullopt;
+}
+
+constexpr int first_limit = 50, continuation_limit = 500;
+
+// The provider's RFC 3339 timestamps carry microseconds. QDateTime alone would
+// truncate the cursor and skip alerts that share its millisecond.
+std::optional<qint64> timestamp_us(const QString& value) {
+    static const QRegularExpression pattern(QStringLiteral(
+        R"(^([0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,6}))?(Z|[+-][0-9]{2}:[0-9]{2})$)"));
+    const auto match = pattern.match(value);
+    if (!match.hasMatch())
+        return {};
+    auto local = match.captured(1);
+    local[10] = QLatin1Char('T');
+    const auto t = QDateTime::fromString(local + match.captured(3), Qt::ISODate);
+    if (!t.isValid() || t.toSecsSinceEpoch() < 0)
+        return {};
+    return t.toSecsSinceEpoch() * 1000000 + match.captured(2).leftJustified(6, QLatin1Char('0')).toInt();
+}
+
+QString rfc3339(qint64 us) {
+    return QDateTime::fromSecsSinceEpoch(us / 1000000, QTimeZone::UTC)
+               .toString(QStringLiteral("yyyy-MM-dd'T'HH:mm:ss")) +
+           QStringLiteral(".%1Z").arg(us % 1000000, 6, 10, QLatin1Char('0'));
+}
+
+FlowTrade parse_trade(const QJsonObject& item, qint64 us) {
     FlowTrade trade;
     trade.id = item.value("id").toString();
-    trade.ticker = item.value("ticker").toString();
-    trade.contract_type = item.value("contractType").toString();
-    trade.side = item.value("tradeSideCode").toString();
-    trade.consolidation = item.value("tradeConsolidationType").toString();
-    trade.sentiment = item.value("sentimentType").toString();
-    trade.expiration = QDate::fromString(item.value("expirationDate").toString(), Qt::ISODate);
-    if (const auto time = count(item.value("tradeTime")))
-        trade.trade_time = QDateTime::fromMSecsSinceEpoch(*time, eastern());
-    trade.strike = number(item.value("strikePrice"));
-    trade.premium = number(item.value("premium"));
-    trade.option_price = number(item.value("optionPrice"));
-    trade.stock_price = number(item.value("stockPrice"));
-    trade.size = count(item.value("size"));
+    // id is absent in some documented responses. Keep the local fingerprint
+    // separate so a UI never presents it as a vendor alert ID.
+    trade.dedupe_key =
+        trade.id.isEmpty()
+            ? QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(item).toJson(QJsonDocument::Compact),
+                                                           QCryptographicHash::Sha256)
+                                      .toHex())
+            : trade.id;
+    trade.ticker = item.value("ticker").toString().trimmed().toUpper();
+    trade.contract_type = item.value("type").toString().toUpper();
+    trade.alert_rule = item.value("alert_rule").toString();
+    trade.expiration = QDate::fromString(item.value("expiry").toString(), Qt::ISODate);
+    trade.trade_time = QDateTime::fromMSecsSinceEpoch(us / 1000, eastern());
+    trade.strike = number(item.value("strike"));
+    trade.premium = number(item.value("total_premium"));
+    trade.option_price = number(item.value("price"));
+    trade.stock_price = number(item.value("underlying_price"));
+    trade.size = count(item.value("total_size"));
     trade.volume = count(item.value("volume"));
-    trade.open_interest = count(item.value("openInterest"));
-    if (const auto unusual = item.value("isUnusual"); unusual.isBool())
-        trade.is_unusual = unusual.toBool();
+    trade.open_interest = count(item.value("open_interest"));
+    trade.ask_premium = number(item.value("total_ask_side_prem"));
+    trade.bid_premium = number(item.value("total_bid_side_prem"));
+    trade.trade_count = count(item.value("trade_count"));
+    trade.has_sweep = flag(item.value("has_sweep"));
+    trade.has_floor = flag(item.value("has_floor"));
+    trade.has_multileg = flag(item.value("has_multileg"));
+    trade.all_opening = flag(item.value("all_opening_trades"));
     return trade;
 }
 
-// Invented examples only. Prices are per share, size is in standard 100-share contracts.
+// Invented alerts, including their rule, component trade count and premium split.
+enum ExampleFlag { Sweep = 1, Floor = 2, Multileg = 4, Opening = 8 };
 struct Example {
     const char* ticker;
     const char* type;
-    const char* side;
-    const char* grouping;
-    const char* sentiment;
-    double strike, underlying, price;
-    int contracts, weeks_to_friday;
+    const char* rule;
+    int prints;
+    double ask_fraction, strike, underlying, price;
+    int contracts, weeks_to_friday, flags;
 };
-
 constexpr Example examples[] = {
-    {"SPY", "CALL", "ASK", "SWEEP", "BULLISH", 600, 596.5, 2.50, 1200, 0},
-    {"NVDA", "PUT", "BID", "BLOCK", "BULLISH", 145, 148.3, 3.10, 450, 1},
-    {"AAPL", "CALL", "ABOVE_ASK", "SWEEP", "BULLISH", 245, 243.2, 2.00, 500, 0},
-    {"TSLA", "PUT", "ASK", "SPLIT", "BEARISH", 310, 313.8, 4.40, 260, 0},
-    {"QQQ", "PUT", "BELOW_BID", "BLOCK", "BULLISH", 515, 516.4, 6.20, 850, 2},
-    {"MSFT", "CALL", "MID_MARKET", "BLOCK", "NEUTRAL", 440, 438.6, 4.80, 180, 1},
-    {"AAPL", "PUT", "ASK", "SPLIT", "BEARISH", 240, 243.1, 1.30, 300, 0},
-    {"SPY", "PUT", "BID", "SWEEP", "BULLISH", 590, 596.7, 5.15, 750, 2},
-    {"AMZN", "CALL", "ASK", "BLOCK", "BULLISH", 220, 218.6, 2.25, 650, 0},
-    {"TSLA", "CALL", "ABOVE_ASK", "SWEEP", "BULLISH", 320, 313.2, 5.00, 1000, 2},
-    {"NVDA", "CALL", "ASK", "SPLIT", "BULLISH", 150, 148.1, 1.80, 525, 0},
-    {"QQQ", "CALL", "BID", "BLOCK", "BEARISH", 520, 516.2, 2.80, 200, 0},
+    {"SPY", "CALL", "RepeatedHits", 8, .85, 600, 596.5, 2.50, 1200, 0, Sweep | Opening},
+    {"NVDA", "PUT", "RepeatedHitsDescendingFill", 4, .13, 145, 148.3, 3.10, 450, 1, Floor},
+    {"AAPL", "CALL", "RepeatedHitsAscendingFill", 6, .94, 245, 243.2, 2.00, 500, 0, Sweep},
+    {"TSLA", "PUT", "RepeatedHits", 3, .87, 310, 313.8, 4.40, 260, 0, Multileg},
+    {"QQQ", "PUT", "RepeatedHits", 5, .15, 515, 516.4, 6.20, 850, 2, Floor | Multileg},
+    {"MSFT", "CALL", "RepeatedHits", 7, .24, 440, 438.6, 4.80, 180, 1, 0},
+    {"AAPL", "PUT", "RepeatedHitsAscendingFill", 4, .90, 240, 243.1, 1.30, 300, 0, Opening},
+    {"SPY", "PUT", "RepeatedHitsDescendingFill", 5, .21, 590, 596.7, 5.15, 750, 2, Sweep | Multileg},
+    {"AMZN", "CALL", "RepeatedHits", 6, .78, 220, 218.6, 2.25, 650, 0, Floor},
+    {"TSLA", "CALL", "RepeatedHitsAscendingFill", 9, .96, 320, 313.2, 5.00, 1000, 2, Sweep},
+    {"NVDA", "CALL", "RepeatedHits", 8, .72, 150, 148.1, 1.80, 525, 0, Opening},
+    {"QQQ", "CALL", "RepeatedHitsDescendingFill", 3, .14, 520, 516.2, 2.80, 200, 0, 0},
 };
 
 } // namespace
-
-QUrl flow_endpoint() {
-    return QUrl(QStringLiteral("https://api.quantdata.us/v1/options/tool/order-flow/consolidated"));
-}
 
 QDate today_eastern() {
     return QDateTime::currentDateTimeUtc().toTimeZone(eastern()).date();
@@ -100,66 +138,81 @@ QString validate_query(const FlowQuery& query) {
         return message("Choose a valid session date.");
     if (!std::isfinite(query.min_premium) || query.min_premium < 0)
         return message("Minimum premium must be a nonnegative dollar amount.");
-    static const QRegularExpression allowed(QStringLiteral("^[A-Za-z0-9.$^/:-]{0,32}$"));
-    if (!allowed.match(query.ticker.trimmed()).hasMatch())
-        return message("Enter one ticker or leave the ticker blank for all symbols.");
+    static const QRegularExpression allowed(QStringLiteral("^[A-Za-z][A-Za-z0-9.-]{0,31}$"));
+    if (!query.ticker.trimmed().isEmpty() && !allowed.match(query.ticker.trimmed()).hasMatch())
+        return message("Enter one US options ticker or leave it blank for all symbols.");
     return {};
 }
 
-QJsonObject request_body(const FlowQuery& query, const QJsonArray& cursor) {
-    QJsonObject body{{"sessionDate", query.session_date.toString(Qt::ISODate)},
-                     {"size", 50},
-                     {"sort", QJsonObject{{"field", "tradeTime"}, {"direction", "DESCENDING"}}}};
-    QJsonObject filter;
-    const QString ticker = query.ticker.trimmed().toUpper();
-    if (!ticker.isEmpty())
-        filter.insert("ticker", ticker);
-    if (query.min_premium > 0)
-        filter.insert("premiumRange", QJsonObject{{"min", query.min_premium}});
-    if (query.expiry_this_week && query.session_date.isValid()) {
-        // Exact dates make both bounds inclusive, including same-day expirations.
-        QJsonArray dates;
-        for (int offset = 0; offset <= Qt::Sunday - query.session_date.dayOfWeek(); ++offset)
-            dates.append(query.session_date.addDays(offset).toString(Qt::ISODate));
-        filter.insert("expirationDates", dates);
+QUrl flow_endpoint(const FlowQuery& query, const QJsonArray& cursor) {
+    if (!validate_query(query).isEmpty())
+        return {};
+    const qint64 start = query.session_date.startOfDay(eastern()).toSecsSinceEpoch() * 1000000;
+    qint64 end = query.session_date.addDays(1).startOfDay(eastern()).toSecsSinceEpoch() * 1000000;
+    if (!cursor.isEmpty()) {
+        bool valid = false;
+        const qint64 last = cursor.first().toString().toLongLong(&valid);
+        if (cursor.size() != 1 || !valid || last < start || last >= end)
+            return {};
+        end = last + 1; // Re-read the boundary group, even when older_than is exclusive.
     }
-    if (!filter.isEmpty())
-        body.insert("filter", filter);
-    if (!cursor.isEmpty())
-        body.insert("searchAfter", cursor);
-    return body;
+    QUrl url(QStringLiteral("https://api.unusualwhales.com/api/option-trades/flow-alerts"));
+    QUrlQuery params;
+    params.addQueryItem("newer_than", rfc3339(start - 1));
+    params.addQueryItem("older_than", rfc3339(end));
+    params.addQueryItem("limit", QString::number(cursor.isEmpty() ? first_limit : continuation_limit));
+    if (!query.ticker.trimmed().isEmpty())
+        params.addQueryItem("ticker_symbol", query.ticker.trimmed().toUpper());
+    if (query.min_premium > 0)
+        params.addQueryItem("min_premium", QString::number(std::floor(query.min_premium), 'f', 0));
+    if (query.sweep_only)
+        params.addQueryItem("is_sweep", "true");
+    if (query.expiry_this_week) {
+        params.addQueryItem("min_dte", "0");
+        params.addQueryItem("max_dte", QString::number(Qt::Sunday - query.session_date.dayOfWeek()));
+    }
+    url.setQuery(params);
+    return url;
 }
 
-FlowPage parse_page(const QJsonObject& payload) {
-    const auto data = payload.value("data");
-    const auto cursor = payload.value("nextSearchAfter");
-    if (!data.isArray())
-        return {{}, {}, message("The options flow response is missing its trade list.")};
-    if (!cursor.isUndefined() && !cursor.isNull() && !cursor.isArray())
-        return {{}, {}, message("The options flow response contains an invalid page cursor.")};
+FlowPage parse_page(const QJsonObject& payload, const FlowQuery& query, const QJsonArray& cursor) {
+    if (!payload.value("data").isArray())
+        return {{}, {}, message("The Unusual Whales response is missing its alert list."), {}};
+    const auto rows = payload.value("data").toArray();
     FlowPage page;
-    page.next_cursor = cursor.toArray();
-    const auto rows = data.toArray();
-    page.trades.reserve(rows.size());
+    qint64 oldest = std::numeric_limits<qint64>::max();
+    const QString ticker = query.ticker.trimmed().toUpper();
+    const auto upper = query.session_date.addDays(1).startOfDay(eastern()).toMSecsSinceEpoch() * 1000;
+    const auto lower = query.session_date.startOfDay(eastern()).toMSecsSinceEpoch() * 1000;
     for (const auto& row : rows) {
-        if (!row.isObject())
-            return {{}, {}, message("The options flow response contains an invalid trade.")};
-        page.trades.append(parse_trade(row.toObject()));
+        const auto item = row.toObject();
+        const auto stamp = timestamp_us(item.value("created_at").toString());
+        if (!stamp || item.value("ticker").toString().trimmed().isEmpty())
+            return {{}, {}, message("An Unusual Whales alert is missing its ticker or timestamp."), {}};
+        oldest = std::min(oldest, *stamp);
+        if (*stamp < lower || *stamp >= upper)
+            continue;
+        auto trade = parse_trade(item, *stamp);
+        if ((query.sweep_only && trade.has_sweep != true) || (!ticker.isEmpty() && trade.ticker != ticker) ||
+            (query.min_premium > 0 && (!trade.premium || *trade.premium < query.min_premium)) ||
+            (query.expiry_this_week && (!trade.expiration.isValid() || trade.expiration < query.session_date ||
+                                        trade.expiration > end_of_week(query.session_date))))
+            continue;
+        page.trades.append(std::move(trade));
+    }
+    if (rows.size() >= (cursor.isEmpty() ? first_limit : continuation_limit) && oldest >= lower && oldest < upper) {
+        if (!cursor.isEmpty() && oldest >= cursor.first().toString().toLongLong())
+            page.paging_note =
+                message("Time-based paging reached its limit at this timestamp; there may be more alerts.");
+        else
+            page.next_cursor = QJsonArray{QString::number(oldest)};
     }
     return page;
 }
 
-FlowPage parse_page(const QByteArray& payload) {
-    QJsonParseError error;
-    const auto document = QJsonDocument::fromJson(payload, &error);
-    if (error.error != QJsonParseError::NoError || !document.isObject())
-        return {{}, {}, message("The options flow response is not a JSON object.")};
-    return parse_page(document.object());
-}
-
 FlowPage sample_page(const FlowQuery& query, const QJsonArray& cursor) {
     if (auto error = validate_query(query); !error.isEmpty())
-        return {{}, {}, error};
+        return {{}, {}, error, {}};
     if (query.session_date.dayOfWeek() > Qt::Friday)
         return {};
 
@@ -173,6 +226,8 @@ FlowPage sample_page(const FlowQuery& query, const QJsonArray& cursor) {
     int index = 0;
     for (const auto& example : examples) {
         const int sequence = ++index;
+        if (query.sweep_only && !(example.flags & Sweep))
+            continue;
         const auto id = prefix + QString::number(sequence);
         const auto expiry = friday.addDays(7 * example.weeks_to_friday);
         // Round to cents so a row exactly on a user-entered premium boundary matches.
@@ -193,9 +248,8 @@ FlowPage sample_page(const FlowQuery& query, const QJsonArray& cursor) {
         row.id = id;
         row.ticker = QString::fromLatin1(example.ticker);
         row.contract_type = QString::fromLatin1(example.type);
-        row.side = QString::fromLatin1(example.side);
-        row.consolidation = QString::fromLatin1(example.grouping);
-        row.sentiment = QString::fromLatin1(example.sentiment);
+        row.dedupe_key = id;
+        row.alert_rule = QString::fromLatin1(example.rule);
         row.trade_time = QDateTime(query.session_date, QTime(15, 50).addSecs(-sequence * 863), eastern());
         row.expiration = expiry;
         row.strike = example.strike;
@@ -205,11 +259,17 @@ FlowPage sample_page(const FlowQuery& query, const QJsonArray& cursor) {
         row.premium = premium;
         row.volume = example.contracts * 2 + sequence;
         row.open_interest = example.contracts * 5 + sequence * 11;
-        row.is_unusual = example.contracts >= 600;
+        row.trade_count = example.prints;
+        row.has_sweep = (example.flags & Sweep) != 0;
+        row.has_floor = (example.flags & Floor) != 0;
+        row.has_multileg = (example.flags & Multileg) != 0;
+        row.all_opening = (example.flags & Opening) != 0;
+        row.ask_premium = std::round(premium * example.ask_fraction * 100) / 100;
+        row.bid_premium = std::round((premium - *row.ask_premium) * 0.8 * 100) / 100;
         page.trades.append(row);
     }
     if (!past_cursor)
-        return {{}, {}, message("The sample cursor does not match the selected filters.")};
+        return {{}, {}, message("The sample cursor does not match the selected filters."), {}};
     return page;
 }
 

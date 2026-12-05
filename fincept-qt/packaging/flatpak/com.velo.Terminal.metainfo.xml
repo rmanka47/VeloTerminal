@@ -26,6 +26,9 @@
   </provides>
 
   <releases>
+    <release version="4.8.0" date="2026-12-05">
+      <description><p>Connect Unusual Whales for options alerts, gamma, net premium, market research, live streams and dated CME futures charts.</p></description>
+    </release>
     <release version="4.7.0" date="2026-12-05">
       <description><p>Chart price against gamma exposure, track net options premium and display options nodes in the futures and options chain.</p></description>
     </release>

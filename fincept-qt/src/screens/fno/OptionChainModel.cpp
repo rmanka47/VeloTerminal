@@ -81,7 +81,7 @@ QVariant OptionChainModel::data(const QModelIndex& index, int role) const {
                 return (*node > 0 ? QStringLiteral("+") : QString()) +
                        ui::formatting::compact(*node, ui::formatting::Compact::FromSettings, QStringLiteral("USD"));
             if (role == Qt::ToolTipRole)
-                return tr("Net gamma exposure per 1% move: %1 USD").arg(QLocale().toString(*node, 'f', 2));
+                return tr("Net open-interest gamma exposure per 1% move: %1 USD").arg(QLocale().toString(*node, 'f', 2));
             if (role == Qt::ForegroundRole)
                 return QColor(*node > 0 ? ui::colors::POSITIVE() : ui::colors::NEGATIVE());
         }

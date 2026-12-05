@@ -1,6 +1,9 @@
 #include "screens/options_flow/OptionsFlowScreen.h"
 
 #include "screens/options_flow/OptionsFlowChart.h"
+#include "screens/options_flow/UnusualWhalesAccountPanel.h"
+#include "screens/options_flow/UnusualWhalesExplorer.h"
+#include "screens/options_flow/UnusualWhalesStream.h"
 #include "services/quant_data/QuantDataClient.h"
 #include "ui/theme/Theme.h"
 
@@ -32,12 +35,18 @@
 namespace fincept::screens {
 namespace {
 
+enum FlowView { AlertsView, GammaView, PremiumView, ExplorerView, StreamView, AccountView };
+
 QString flow_text(const QString& value) {
     return value.isEmpty() ? QStringLiteral("—") : value;
 }
 
-QString flow_amount(const std::optional<double>& value) {
-    return value ? QLocale().toString(*value, 'f', 2) : QStringLiteral("—");
+QString flow_amount(const std::optional<double>& value, int precision = 2) {
+    return value ? QLocale().toString(*value, 'f', precision) : QStringLiteral("—");
+}
+
+QString flow_dollars(const std::optional<double>& value) {
+    return value ? QStringLiteral("$") + flow_amount(value) : QStringLiteral("—");
 }
 
 QString flow_count(const std::optional<qint64>& value) {
@@ -61,9 +70,9 @@ QWidget* flow_field(const QString& label, QWidget* control, QWidget* parent) {
 
 OptionsFlowScreen::OptionsFlowScreen(QWidget* parent) : QWidget(parent), client_(new services::QuantDataClient(this)) {
     build_ui();
-    connect(client_, &services::QuantDataClient::response_received, this, [this](const QJsonObject& data) {
-        if (loading_ && live() && !chart_view())
-            accept_page(quantdata::parse_page(data));
+    connect(client_, &services::QuantDataClient::response_received, this, [this](const quantdata::FlowPage& page) {
+        if (loading_ && live() && views_->currentIndex() == AlertsView)
+            accept_page(page);
     });
     connect(client_, &services::QuantDataClient::request_failed, this, [this](const QString& message) {
         if (loading_ && live())
@@ -91,6 +100,7 @@ OptionsFlowScreen::OptionsFlowScreen(QWidget* parent) : QWidget(parent), client_
     connect(ticker_, &QLineEdit::textChanged, this, &OptionsFlowScreen::reset_view);
     connect(premium_, &QDoubleSpinBox::valueChanged, this, &OptionsFlowScreen::reset_view);
     connect(week_, &QCheckBox::toggled, this, &OptionsFlowScreen::reset_view);
+    connect(sweeps_, &QCheckBox::toggled, this, &OptionsFlowScreen::reset_view);
     timer_ = new QTimer(this);
     timer_->setInterval(30000);
     connect(automatic_, &QCheckBox::toggled, this, [this](bool enabled) {
@@ -132,9 +142,17 @@ void OptionsFlowScreen::build_ui() {
     views_->setObjectName(QStringLiteral("flowViews"));
     views_->setAccessibleName(tr("Options Flow views"));
     views_->setExpanding(false);
-    views_->addTab(tr("Trade Tape"));
+    views_->addTab(tr("Flow Alerts"));
+    views_->setTabToolTip(AlertsView, tr("Unusual Whales groups option trades that trigger an alert rule."));
     views_->addTab(tr("Price && Gamma"));
-    views_->addTab(tr("Net Drift"));
+    views_->addTab(tr("Net Premium"));
+    views_->setTabToolTip(PremiumView, tr("Running totals of ask-side minus bid-side premium for calls and puts."));
+    views_->addTab(tr("Data Explorer"));
+    views_->addTab(tr("Live Stream"));
+    views_->addTab(tr("Account Tools"));
+    views_->setTabToolTip(
+        AccountView,
+        tr("Manage Unusual Whales watchlists and custom alerts. Browse existing account data in Data Explorer."));
     root->addWidget(views_);
 
     auto* actions = new QHBoxLayout;
@@ -142,11 +160,11 @@ void OptionsFlowScreen::build_ui() {
     source_ = new QComboBox(this);
     source_->setObjectName(QStringLiteral("flowSource"));
     source_->addItem(tr("Sample data"));
-    source_->addItem(QStringLiteral("Quant Data"));
+    source_->addItem(QStringLiteral("Unusual Whales"));
     source_caption->setBuddy(source_);
     actions->addWidget(source_caption);
     actions->addWidget(source_);
-    key_ = new QPushButton(tr("API key…"), this);
+    key_ = new QPushButton(tr("API token…"), this);
     key_->setObjectName(QStringLiteral("flowKey"));
     actions->addWidget(key_);
     actions->addStretch();
@@ -183,12 +201,15 @@ void OptionsFlowScreen::build_ui() {
     week_ = new QCheckBox(tr("Expires this week"), this);
     week_->setObjectName(QStringLiteral("flowWeek"));
     week_->setToolTip(tr("Include contracts expiring in the week of the selected session."));
+    sweeps_ = new QCheckBox(tr("Sweeps only"), this);
+    sweeps_->setObjectName(QStringLiteral("flowSweepsOnly"));
+    sweeps_->setToolTip(tr("Limit alerts to activity that Unusual Whales flags as containing a sweep."));
     auto* expiry_controls = new QWidget(this);
     auto* expiry_layout = new QHBoxLayout(expiry_controls);
     expiry_layout->setContentsMargins(0, 0, 0, 0);
     exact_expiry_ = new QCheckBox(tr("Specific date"), expiry_controls);
     exact_expiry_->setObjectName(QStringLiteral("flowExactExpiry"));
-    exact_expiry_->setToolTip(tr("Leave off to aggregate all expirations."));
+    exact_expiry_->setToolTip(tr("Select an expiration to request its open-interest gamma exposure."));
     expiration_ = new QDateEdit(expiry_controls);
     expiration_->setObjectName(QStringLiteral("flowExpiration"));
     expiration_->setAccessibleName(tr("Exact contract expiration"));
@@ -199,9 +220,9 @@ void OptionsFlowScreen::build_ui() {
     expiration_->setEnabled(false);
     expiry_layout->addWidget(exact_expiry_);
     expiry_layout->addWidget(expiration_);
-    fields_ = {flow_field(tr("Session date (ET)"), session_, this), flow_field(tr("Ticker"), ticker_, this),
-               flow_field(tr("Min. premium (USD)"), premium_, this), flow_field(tr("Expiration"), week_, this),
-               flow_field(tr("Expiration filter"), expiry_controls, this)};
+    fields_ = {flow_field(tr("Session date (ET)"), session_, this),        flow_field(tr("Ticker"), ticker_, this),
+               flow_field(tr("Min. premium (USD)"), premium_, this),       flow_field(tr("Expiration"), week_, this),
+               flow_field(tr("Expiration filter"), expiry_controls, this), flow_field(tr("Activity"), sweeps_, this)};
     filters_ = new QGridLayout;
     filters_->setContentsMargins(0, 0, 0, 0);
     filters_->setHorizontalSpacing(12);
@@ -217,9 +238,9 @@ void OptionsFlowScreen::build_ui() {
 
     table_ = new QTableWidget(0, 9, this);
     table_->setObjectName(QStringLiteral("flowTable"));
-    table_->setAccessibleName(tr("Options trade prints"));
+    table_->setAccessibleName(tr("Rule-triggered options flow alerts"));
     table_->setHorizontalHeaderLabels({tr("Time (ET)"), tr("Ticker"), tr("Type"), tr("Strike ($)"), tr("Expiration"),
-                                       tr("Contracts"), tr("Price ($)"), tr("Premium ($)"), tr("Side")});
+                                       tr("Contracts"), tr("Price ($)"), tr("Total premium ($)"), tr("Alert rule")});
     table_->verticalHeader()->hide();
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -240,6 +261,16 @@ void OptionsFlowScreen::build_ui() {
     chart_ = new OptionsFlowChart(contents_);
     contents_->addWidget(table_);
     contents_->addWidget(chart_);
+    explorer_ = new UnusualWhalesExplorer(contents_);
+    contents_->addWidget(explorer_);
+    stream_ = new UnusualWhalesStream(contents_);
+    contents_->addWidget(stream_);
+    account_ = new UnusualWhalesAccountPanel(contents_);
+    contents_->addWidget(account_);
+    connect(account_, &UnusualWhalesAccountPanel::inspect_dataset, this, [this](const QString& path) {
+        views_->setCurrentIndex(ExplorerView);
+        explorer_->select_operation(path);
+    });
     root->addWidget(contents_, 1);
 
     auto* page_bar = new QHBoxLayout;
@@ -270,14 +301,29 @@ void OptionsFlowScreen::resizeEvent(QResizeEvent* event) {
 
 void OptionsFlowScreen::hideEvent(QHideEvent* event) {
     automatic_->setChecked(false);
+    if (loading_ && live())
+        reset_view();
+    explorer_->cancel();
+    stream_->stop();
+    account_->cancel();
     QWidget::hideEvent(event);
 }
 
 void OptionsFlowScreen::arrange_filters(bool narrow) {
     narrow_ = narrow;
-    const bool analytics = chart_view();
-    const int columns = narrow ? 2 : analytics ? 3 : 4;
-    const QList<int> visible = analytics ? QList<int>{0, 1, 4} : QList<int>{0, 1, 2, 3};
+    QList<int> visible;
+    switch (views_->currentIndex()) {
+        case AlertsView:
+            visible = {0, 1, 2, 3, 5};
+            break;
+        case GammaView:
+            visible = {0, 1, 4};
+            break;
+        case PremiumView:
+            visible = {0, 1};
+            break;
+    }
+    const int columns = narrow ? 2 : static_cast<int>(visible.size());
     for (int i = 0; i < static_cast<int>(fields_.size()); ++i) {
         auto* field = fields_[static_cast<std::size_t>(i)];
         filters_->removeWidget(field);
@@ -285,31 +331,46 @@ void OptionsFlowScreen::arrange_filters(bool narrow) {
         filters_->setColumnStretch(i, i < columns ? 1 : 0);
     }
     for (int i = 0; i < visible.size(); ++i) {
-        const int span = analytics && narrow && i == 2 ? 2 : 1;
+        const int span = views_->currentIndex() == GammaView && narrow && i == 2 ? 2 : 1;
         filters_->addWidget(fields_[static_cast<std::size_t>(visible[i])], i / columns, i % columns, 1, span);
     }
 }
 
 bool OptionsFlowScreen::chart_view() const {
-    return views_->currentIndex() != 0;
+    return views_->currentIndex() == GammaView || views_->currentIndex() == PremiumView;
 }
 
 quantdata::AnalyticsKind OptionsFlowScreen::chart_kind() const {
-    return views_->currentIndex() == 1 ? quantdata::AnalyticsKind::Gamma : quantdata::AnalyticsKind::Drift;
+    return views_->currentIndex() == GammaView ? quantdata::AnalyticsKind::Gamma : quantdata::AnalyticsKind::Drift;
 }
 
 quantdata::AnalyticsQuery OptionsFlowScreen::chart_query() const {
     const auto ticker = ticker_->text().trimmed().toUpper();
     return {ticker.isEmpty() ? QStringLiteral("SPY") : ticker, session_->date(),
-            exact_expiry_->isChecked() ? expiration_->date() : QDate{}};
+            views_->currentIndex() == GammaView && exact_expiry_->isChecked() ? expiration_->date() : QDate{}};
 }
 
 void OptionsFlowScreen::switch_view() {
     const bool analytics = chart_view();
-    contents_->setCurrentWidget(analytics ? static_cast<QWidget*>(chart_) : static_cast<QWidget*>(table_));
+    const bool standalone = views_->currentIndex() >= ExplorerView;
+    explorer_->cancel();
+    stream_->stop();
+    account_->cancel();
+    if (views_->currentIndex() == AccountView)
+        contents_->setCurrentWidget(account_);
+    else if (views_->currentIndex() == StreamView)
+        contents_->setCurrentWidget(stream_);
+    else if (views_->currentIndex() == ExplorerView)
+        contents_->setCurrentWidget(explorer_);
+    else if (analytics)
+        contents_->setCurrentWidget(chart_);
+    else
+        contents_->setCurrentWidget(table_);
     ticker_->setPlaceholderText(analytics ? tr("SPY (default)") : tr("All tickers"));
-    more_->setVisible(!analytics);
-    details_->setVisible(!analytics);
+    more_->setVisible(!analytics && !standalone);
+    details_->setVisible(!analytics && !standalone);
+    status_->setVisible(!standalone);
+    timestamps_->setVisible(!standalone);
     arrange_filters(narrow_);
     reset_view();
 }
@@ -319,7 +380,8 @@ bool OptionsFlowScreen::live() const {
 }
 
 quantdata::FlowQuery OptionsFlowScreen::query() const {
-    return {session_->date(), ticker_->text().trimmed().toUpper(), premium_->value(), week_->isChecked()};
+    return {session_->date(), ticker_->text().trimmed().toUpper(), premium_->value(), week_->isChecked(),
+            sweeps_->isChecked()};
 }
 
 void OptionsFlowScreen::reset_view() {
@@ -337,31 +399,45 @@ void OptionsFlowScreen::reset_view() {
     timestamps_->clear();
     if (chart_view())
         chart_->show_message(QString());
+    const auto stored = live() ? client_->has_api_key() : Result<bool>::ok(false);
+    has_key_ = stored.is_ok() && stored.value();
+    key_->setEnabled(stored.is_ok());
+    explorer_->set_source(live(), has_key_);
+    stream_->set_source(live(), has_key_);
+    account_->set_source(live());
+    if (views_->currentIndex() >= ExplorerView) {
+        if (stored.is_err()) {
+            status_->setText(QString::fromStdString(stored.error()));
+            status_->show();
+        } else {
+            status_->hide();
+        }
+        update_controls();
+        return;
+    }
     if (!live()) {
         request_page(false);
         return;
     }
-    const auto stored = client_->has_api_key();
-    has_key_ = stored.is_ok() && stored.value();
     if (chart_view()) {
-        status_->setText(tr("Quant Data · %1").arg(chart_query().ticker));
+        status_->setText(tr("Unusual Whales · %1").arg(chart_query().ticker));
         if (stored.is_err())
             chart_->show_message(QString::fromStdString(stored.error()));
         else if (!has_key_)
-            chart_->show_message(tr("Add your Quant Data API key to load this chart."));
+            chart_->show_message(tr("Add your Unusual Whales API token to load this chart."));
         else
             chart_->show_message(tr("Refresh to request a chart for these filters."));
     } else if (stored.is_err()) {
         status_->setText(QString::fromStdString(stored.error()));
     } else {
-        status_->setText(has_key_ ? tr("Quant Data · Refresh to request trades for these filters.")
-                                  : tr("Quant Data · Add your provider API key to request trades."));
+        status_->setText(has_key_ ? tr("Unusual Whales · Refresh to request matching flow alerts.")
+                                  : tr("Unusual Whales · Add your API token to request flow alerts."));
     }
     update_controls();
 }
 
 void OptionsFlowScreen::request_page(bool append) {
-    if (loading_ || (append && cursor_.isEmpty()) || (live() && !has_key_))
+    if (views_->currentIndex() >= ExplorerView || loading_ || (append && cursor_.isEmpty()) || (live() && !has_key_))
         return;
     append_ = append;
     if (append)
@@ -387,7 +463,7 @@ void OptionsFlowScreen::request_page(bool append) {
             accept_analytics(quantdata::sample_analytics(kind, request));
             return;
         }
-        status_->setText(tr("Quant Data · %1").arg(request.ticker));
+        status_->setText(tr("Unusual Whales · %1").arg(request.ticker));
         chart_->show_message(tr("Loading chart data…"));
         client_->fetch_analytics(kind, request);
         return;
@@ -396,7 +472,8 @@ void OptionsFlowScreen::request_page(bool append) {
         accept_page(quantdata::sample_page(query(), cursor_));
         return;
     }
-    status_->setText(append ? tr("Quant Data · Loading more trades…") : tr("Quant Data · Requesting trades…"));
+    status_->setText(append ? tr("Unusual Whales · Loading more alerts…")
+                            : tr("Unusual Whales · Requesting flow alerts…"));
     client_->fetch(query(), cursor_);
 }
 
@@ -413,10 +490,10 @@ void OptionsFlowScreen::accept_page(const quantdata::FlowPage& page) {
 
     const int first = trades_.size();
     for (const auto& trade : page.trades) {
-        if (!trade.id.isEmpty()) {
-            if (displayed_ids_.contains(trade.id))
+        if (!trade.dedupe_key.isEmpty()) {
+            if (displayed_ids_.contains(trade.dedupe_key))
                 continue;
-            displayed_ids_.insert(trade.id);
+            displayed_ids_.insert(trade.dedupe_key);
         }
         trades_.append(trade);
         if (trade.trade_time.isValid() && (!latest_trade_.isValid() || trade.trade_time > latest_trade_))
@@ -428,12 +505,12 @@ void OptionsFlowScreen::accept_page(const quantdata::FlowPage& page) {
         const QStringList values{flow_text(t.trade_time.toString(QStringLiteral("HH:mm:ss.zzz"))),
                                  flow_text(t.ticker),
                                  flow_text(t.contract_type),
-                                 flow_amount(t.strike),
+                                 flow_amount(t.strike, 3),
                                  flow_text(t.expiration.toString(Qt::ISODate)),
                                  flow_count(t.size),
-                                 flow_amount(t.option_price),
+                                 flow_amount(t.option_price, 4),
                                  flow_amount(t.premium),
-                                 flow_text(t.side)};
+                                 flow_text(t.alert_rule)};
         for (int col = 0; col < values.size(); ++col) {
             auto* cell = new QTableWidgetItem(values[col]);
             cell->setToolTip(values[col]);
@@ -447,17 +524,21 @@ void OptionsFlowScreen::accept_page(const quantdata::FlowPage& page) {
 
     QString count;
     if (trades_.isEmpty())
-        count = tr("No matching trades");
+        count = tr("No matching alerts");
     else if (trades_.size() == 1)
-        count = tr("1 trade loaded");
+        count = tr("1 alert loaded");
     else
-        count = tr("%1 trades loaded").arg(QLocale().toString(trades_.size()));
-    status_->setText(live() ? tr("Quant Data · %1").arg(count) : tr("Simulated sample · %1").arg(count));
+        count = tr("%1 alerts loaded").arg(QLocale().toString(trades_.size()));
+    const auto source = live() ? tr("Unusual Whales") : tr("Fictional sample");
+    QString summary = tr("%1 · %2 · Alerts group option trades by rule.").arg(source, count);
+    if (!page.paging_note.isEmpty())
+        summary += QLatin1Char(' ') + page.paging_note;
+    status_->setText(summary);
     const QString latest =
         latest_trade_.isValid() ? latest_trade_.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QStringLiteral("—");
     const QString read_at = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-    timestamps_->setText((live() ? tr("Latest trade (ET)  %1     •     Retrieved (UTC)  %2")
-                                 : tr("Latest sample trade (ET)  %1     •     Sample loaded (UTC)  %2"))
+    timestamps_->setText((live() ? tr("Latest alert (ET)  %1     •     Retrieved (UTC)  %2")
+                                 : tr("Latest sample alert (ET)  %1     •     Sample loaded (UTC)  %2"))
                              .arg(latest, read_at));
     loading_ = false;
     update_controls();
@@ -471,19 +552,18 @@ void OptionsFlowScreen::accept_analytics(const quantdata::AnalyticsPage& page) {
     chart_->show_page(chart_kind(), page);
     const QString expiry =
         page.expiration.isValid() ? tr("Expiry %1").arg(page.expiration.toString(Qt::ISODate)) : tr("All expirations");
-    const QString source = live() ? tr("Quant Data") : tr("Fictional sample");
+    const QString source = live() ? tr("Unusual Whales") : tr("Fictional sample");
     status_->setText(tr("%1   ·   %2   ·   Session %3 ET   ·   %4")
                          .arg(source, page.ticker, page.session_date.toString(Qt::ISODate), expiry));
     static const QTimeZone eastern("America/New_York");
     const QString as_of = page.as_of.isValid()
                               ? page.as_of.toTimeZone(eastern).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
                               : tr("unreported");
-    const QString quote_as_of =
-        page.quote_time.isValid() ? page.quote_time.toTimeZone(eastern).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))
-                                  : tr("unreported");
-    timestamps_->setText(
-        tr("Data as of (ET) %1   ·   Quote as of (ET) %2   ·   Loaded (UTC) %3")
-            .arg(as_of, quote_as_of, QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))));
+    const QString loaded = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    timestamps_->setText((chart_kind() == quantdata::AnalyticsKind::Gamma
+                              ? tr("Latest strike recalculation (ET) %1   ·   Loaded (UTC) %2")
+                              : tr("Last reported minute (ET) %1   ·   Loaded (UTC) %2"))
+                             .arg(as_of, loaded));
     loading_ = false;
     update_controls();
 }
@@ -493,9 +573,9 @@ void OptionsFlowScreen::show_failure(const QString& message) {
     automatic_->setChecked(false);
     if (chart_view()) {
         chart_->show_message(message);
-        status_->setText(live() ? tr("Quant Data · Chart unavailable") : tr("Sample data · Chart unavailable"));
+        status_->setText(live() ? tr("Unusual Whales · Chart unavailable") : tr("Sample data · Chart unavailable"));
     } else {
-        status_->setText((live() ? tr("Quant Data request failed · %1") : tr("Sample data · %1")).arg(message));
+        status_->setText((live() ? tr("Unusual Whales request failed · %1") : tr("Sample data · %1")).arg(message));
     }
     update_controls();
 }
@@ -507,20 +587,26 @@ void OptionsFlowScreen::show_selection() {
         return;
     }
     const auto& t = trades_[row];
-    const QString unusual = t.is_unusual ? (*t.is_unusual ? tr("Yes") : tr("No")) : QStringLiteral("—");
-    const QString underlying = t.stock_price ? QStringLiteral("$") + flow_amount(t.stock_price) : QStringLiteral("—");
-    details_->setText(tr("%1 %2   ·   Underlying %3   ·   Volume %4   ·   Open interest %5")
-                          .arg(flow_text(t.ticker), flow_text(t.contract_type), underlying, flow_count(t.volume),
-                               flow_count(t.open_interest)) +
+    const auto flag = [](std::optional<bool> value) {
+        return !value ? tr("Unreported") : *value ? tr("Yes") : tr("No");
+    };
+    details_->setText(tr("%1 %2   ·   Trades in alert %3   ·   Ask-side premium %4   ·   Bid-side premium %5")
+                          .arg(flow_text(t.ticker), flow_text(t.contract_type), flow_count(t.trade_count),
+                               flow_dollars(t.ask_premium), flow_dollars(t.bid_premium)) +
                       QLatin1Char('\n') +
-                      tr("Consolidation %1   ·   Sentiment %2   ·   Unusual %3   ·   Trade ID %4")
-                          .arg(flow_text(t.consolidation), flow_text(t.sentiment), unusual, flow_text(t.id)));
+                      tr("Underlying %1   ·   Volume %2   ·   Open interest %3")
+                          .arg(flow_dollars(t.stock_price), flow_count(t.volume), flow_count(t.open_interest)) +
+                      QLatin1Char('\n') +
+                      tr("Sweep %1   ·   Floor %2   ·   Multi-leg %3   ·   All opening %4")
+                          .arg(flag(t.has_sweep), flag(t.has_floor), flag(t.has_multileg), flag(t.all_opening)));
 }
 
 void OptionsFlowScreen::update_controls() {
     const bool network = live();
     key_->setVisible(network);
-    automatic_->setVisible(network && has_key_);
+    const bool standalone = views_->currentIndex() >= ExplorerView;
+    automatic_->setVisible(network && has_key_ && !standalone);
+    refresh_->setVisible(!standalone);
     refresh_->setEnabled(!loading_ && (!network || has_key_));
     more_->setEnabled(!loading_ && !cursor_.isEmpty());
     refresh_->setProperty("fincept_agent_risk", network ? QStringLiteral("spend") : QString());
@@ -528,27 +614,33 @@ void OptionsFlowScreen::update_controls() {
     if (chart_view()) {
         automatic_->setToolTip(
             tr("Request updated chart data every 30 seconds while visible. Provider usage applies."));
-        refresh_->setToolTip(network ? tr("Request chart data from your Quant Data account.")
+        refresh_->setToolTip(network ? tr("Request chart data from your Unusual Whales account.")
                                      : tr("Reload the fictional chart."));
         return;
     }
     automatic_->setToolTip(
         tr("Request the first page every 30 seconds while this screen is visible. Provider usage applies."));
-    refresh_->setToolTip(network ? tr("Request the first page from your Quant Data account.")
-                                 : tr("Reload the local sample trades."));
+    refresh_->setToolTip(network ? tr("Request the first page from your Unusual Whales account.")
+                                 : tr("Reload the fictional flow alerts."));
 }
 
 void OptionsFlowScreen::manage_key() {
     automatic_->setChecked(false);
+    explorer_->cancel();
+    stream_->stop();
+    account_->cancel();
     QDialog dialog(this);
-    dialog.setWindowTitle(tr("Quant Data API key"));
+    dialog.setWindowTitle(tr("Unusual Whales API token"));
     auto* layout = new QVBoxLayout(&dialog);
-    auto* explanation = new QLabel(has_key_ ? tr("A key is saved. Enter a new key to replace it.")
-                                            : tr("Enter the API key for your Quant Data account."),
+    auto* explanation = new QLabel(has_key_ ? tr("An Unusual Whales token is saved. Enter a new token to replace it.")
+                                            : tr("Enter the token from your Unusual Whales API subscription. Velo "
+                                                 "stores it in this profile’s secure credential store."),
                                    &dialog);
+    explanation->setWordWrap(true);
+    dialog.setMinimumWidth(380);
     layout->addWidget(explanation);
     auto* input = new QLineEdit(&dialog);
-    input->setAccessibleName(tr("Quant Data API key"));
+    input->setAccessibleName(tr("Unusual Whales API token"));
     input->setEchoMode(QLineEdit::Password);
     layout->addWidget(input);
     auto* error = new QLabel(&dialog);
@@ -572,7 +664,7 @@ void OptionsFlowScreen::manage_key() {
         dialog.accept();
     });
     if (has_key_) {
-        auto* remove = buttons->addButton(tr("Remove key"), QDialogButtonBox::DestructiveRole);
+        auto* remove = buttons->addButton(tr("Remove token"), QDialogButtonBox::DestructiveRole);
         remove->setProperty("fincept_agent_risk", QStringLiteral("account"));
         connect(remove, &QPushButton::clicked, &dialog, [this, error, &dialog] {
             const auto result = client_->remove_api_key();
@@ -584,8 +676,13 @@ void OptionsFlowScreen::manage_key() {
         });
     }
     layout->addWidget(buttons);
-    if (dialog.exec() == QDialog::Accepted)
+    if (dialog.exec() == QDialog::Accepted) {
+        // A replacement token can belong to a different account even if both tokens are valid.
+        explorer_->set_source(false, false);
+        stream_->set_source(false, false);
+        account_->set_source(false);
         reset_view();
+    }
 }
 
 } // namespace fincept::screens

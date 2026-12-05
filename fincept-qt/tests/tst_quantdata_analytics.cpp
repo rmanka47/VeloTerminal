@@ -2,209 +2,190 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QUrlQuery>
 #include <QtTest>
 
 using namespace fincept::quantdata;
 
 namespace {
-
 AnalyticsQuery query_for(const QString& ticker = "SPX") {
-    AnalyticsQuery query;
-    query.ticker = ticker;
-    query.session_date = QDate(2026, 5, 13);
-    return query;
+    return {ticker, QDate(2026, 5, 13), {}};
 }
 
-QJsonObject object(const QByteArray& json) {
-    return QJsonDocument::fromJson(json).object();
+QJsonObject exposure(QString strike = "5980", QString call = "180", QString put = "-55",
+                     QString time = "2026-05-13 16:59:00.481000+00:00", QString price = "5972.5") {
+    return {{"strike", strike}, {"call_gamma_oi", call}, {"put_gamma_oi", put}, {"time", time}, {"price", price}};
 }
 
-// Synthetic amounts in the documented exposureMap layout. A positive put contribution checks
-// that the parser preserves the provider's sign even when that sign differs between expiries.
-const QByteArray exposure = R"({
-    "data":{"SPX":{"stockPrice":5972.5,"exposureMap":{
-        "2026-05-15":{"5975.0":{"callExposure":180,"putExposure":-55},"5980":{"putExposure":-95}},
-        "2026-05-22":{"5975":{"putExposure":10},"5960":{"callExposure":42}}
-    }},"SPY":{"stockPrice":599.0,"exposureMap":{"2026-05-15":{"600":{"callExposure":1000}}}}}
-})";
-
+QJsonObject tick(QString time, QString calls, QString puts) {
+    return {{"date", "2026-05-13"}, {"tape_time", time}, {"net_call_premium", calls}, {"net_put_premium", puts}};
+}
+AnalyticsPage parse(AnalyticsKind kind, const AnalyticsQuery& query, const QJsonArray& rows) {
+    return parse_analytics(kind, query, {{"data", rows}});
+}
 } // namespace
 
 class TestQuantDataAnalytics : public QObject {
     Q_OBJECT
 
   private slots:
-    void request_filters_and_modes() {
-        auto query = query_for();
-        for (const auto kind : {AnalyticsKind::Gamma, AnalyticsKind::Drift, AnalyticsKind::Nodes}) {
-            const bool drift = kind == AnalyticsKind::Drift;
-            const auto endpoint = analytics_endpoint(kind);
-            QCOMPARE(endpoint.scheme(), QString("https"));
-            QCOMPARE(endpoint.host(), QString("api.quantdata.us"));
-            QCOMPARE(endpoint.path(),
-                     drift ? QString("/v1/options/tool/net-drift") : QString("/v1/options/tool/exposure-by-strike"));
-            const auto body = analytics_request_body(kind, query);
-            QCOMPARE(body.value("sessionDate").toString(), QString("2026-05-13"));
-            QCOMPARE(body.value("filter").toObject().value("ticker").toString(), QString("SPX"));
-            QVERIFY(!body.value("filter").toObject().contains("expirationDates"));
-            QVERIFY(!body.contains("snapshotTime"));
-            if (drift) {
-                QCOMPARE(body.value("aggregationPeriod").toString(), QString("5m"));
-                QVERIFY(!body.contains("greekMode"));
-            } else {
-                QCOMPARE(body.value("greekMode").toString(), QString("GAMMA"));
-                QCOMPARE(body.value("representationMode").toString(), QString("PER_ONE_PERCENT_MOVE"));
-            }
-            auto expiring = query;
-            expiring.expiration = QDate(2026, 5, 15);
-            const auto filter = analytics_request_body(kind, expiring).value("filter").toObject();
-            QCOMPARE(filter.value("expirationDates").toArray(), QJsonArray{"2026-05-15"});
-        }
-    }
+    void endpoints_and_supported_filters() {
+        auto query = query_for("spx");
+        const auto gamma = analytics_endpoint(AnalyticsKind::Gamma, query, 2);
+        QCOMPARE(gamma.scheme(), QString("https"));
+        QCOMPARE(gamma.host(), QString("api.unusualwhales.com"));
+        QCOMPARE(gamma.path(), QString("/api/stock/SPX/spot-exposures/strike"));
+        const auto qs = QUrlQuery(gamma);
+        QCOMPARE(qs.queryItemValue("date"), QString("2026-05-13"));
+        QCOMPARE(qs.queryItemValue("limit"), QString("500"));
+        QCOMPARE(qs.queryItemValue("page"), QString("2"));
+        QVERIFY(!qs.hasQueryItem("expirations[]"));
+        QVERIFY(!analytics_endpoint(AnalyticsKind::Nodes, query).isValid());
 
-    void signed_strikes_across_expirations() {
-        auto query = query_for();
-        const auto page = parse_analytics(AnalyticsKind::Gamma, query, object(exposure));
-        QVERIFY2(page.error.isEmpty(), qPrintable(page.error));
-        QCOMPARE(page.strikes.size(), 3);
-        QVERIFY(page.spot == 5972.5);
-        QVERIFY(!page.quote_time.isValid());
-        QCOMPARE(page.strikes.at(0).strike, 5960.);
-        QCOMPARE(page.strikes.at(1).strike, 5975.);
-        QCOMPARE(page.strikes.at(2).strike, 5980.);
-        QVERIFY(page.strikes.at(0).gex == 42.);
-        QVERIFY(page.strikes.at(1).gex == 135.); // 180 - 55 + 10; SPY never enters the total.
-        QVERIFY(page.strikes.at(2).gex == -95.);
+        const auto drift = analytics_endpoint(AnalyticsKind::Drift, query);
+        QCOMPARE(drift.path(), QString("/api/stock/SPX/net-prem-ticks"));
+        QCOMPARE(QUrlQuery(drift).queryItems().size(), 1);
+        QVERIFY(!analytics_endpoint(AnalyticsKind::Drift, query, 1).isValid());
 
         query.expiration = QDate(2026, 5, 15);
-        const auto friday = parse_analytics(AnalyticsKind::Gamma, query, object(exposure));
-        QVERIFY2(friday.error.isEmpty(), qPrintable(friday.error));
-        QCOMPARE(friday.strikes.size(), 2);
-        QVERIFY(friday.strikes.at(0).gex == 125.);
-        QVERIFY(friday.strikes.at(1).gex == -95.);
-        query.expiration = QDate(2026, 5, 29);
-        const auto other = parse_analytics(AnalyticsKind::Gamma, query, object(exposure));
-        QVERIFY2(other.error.isEmpty(), qPrintable(other.error));
-        QVERIFY(other.strikes.isEmpty());
-        QVERIFY(!other.spot);
+        for (auto kind : {AnalyticsKind::Nodes, AnalyticsKind::Gamma}) {
+            const auto expiry = analytics_endpoint(kind, query);
+            QCOMPARE(expiry.path(), QString("/api/stock/SPX/spot-exposures/expiry-strike"));
+            QCOMPARE(QUrlQuery(expiry).queryItemValue("expirations[]"), QString("2026-05-15"));
+        }
+        QVERIFY(!analytics_endpoint(AnalyticsKind::Drift, query).isValid());
+        QVERIFY(!analytics_endpoint(AnalyticsKind::Nodes, query, -1).isValid());
+        query.expiration = QDate(2026, 5, 12);
+        QVERIFY(!validate_analytics(AnalyticsKind::Nodes, query).isEmpty());
+        query.session_date = QDate(2025, 1, 15);
+        QVERIFY(!validate_analytics(AnalyticsKind::Nodes, query).isEmpty());
+        for (const auto& week : {"SPXW", "NDXP", "RUTW", "VIXW"})
+            QVERIFY(!validate_analytics(AnalyticsKind::Gamma, query_for(week)).isEmpty());
     }
 
-    void cumulative_drift_and_revised_bucket() {
-        auto buckets = object(R"({
-            "1778681100000":{"netCallPremium":-40,"netPutPremium":55,"stockPrice":5975.75},
-            "1778680800000":{"netCallPremium":100,"netPutPremium":-20,"stockPrice":5972.5},
-            "1778681400000":{"netCallPremium":-70,"netPutPremium":-15}
-        })");
-        const auto query = query_for();
-        const auto page = parse_analytics(AnalyticsKind::Drift, query, {{"data", buckets}});
-        QVERIFY2(page.error.isEmpty(), qPrintable(page.error));
-        QCOMPARE(page.drift.size(), 3);
-        const auto& first = page.drift.at(0);
-        const auto& second = page.drift.at(1);
-        const auto& third = page.drift.at(2);
-        QCOMPARE(first.time.toMSecsSinceEpoch(), qint64(1778680800000));
-        QVERIFY(first.time < second.time && second.time < third.time);
-        QCOMPARE(first.calls, 100.);
-        QCOMPARE(first.puts, -20.);
-        QCOMPARE(second.calls, 60.);
-        QCOMPARE(second.puts, 35.);
-        QCOMPARE(third.calls, -10.);
-        QCOMPARE(third.puts, 20.);
-        QVERIFY(second.spot == 5975.75);
-        QVERIFY(!third.spot);
+    void signed_oi_gamma_and_latest_reference() {
+        auto q = query_for();
+        const auto latest = exposure("5975.125", "40", "-42", "2026-05-13T17:00:00Z", "5975.625");
+        auto earlier = exposure();
+        earlier.insert("put_gamma_vol", -999999); // volume-based exposures never enter the OI calculation.
+        const auto p = parse(AnalyticsKind::Gamma, q, {latest, earlier});
+        QVERIFY2(p.error.isEmpty(), qPrintable(p.error));
+        QCOMPARE(p.ticker, QString("SPX"));
+        QCOMPARE(p.strikes.size(), 2);
+        QCOMPARE(p.strikes.front().strike, 5975.125);
+        QVERIFY(p.strikes.front().gex == -2.);
+        QVERIFY(p.strikes.back().gex == 125.);
+        QVERIFY(p.spot == 5975.625);
+        QCOMPARE(p.as_of.toUTC().toString(Qt::ISODate), QString("2026-05-13T17:00:00Z"));
+        QVERIFY(!p.quote_time.isValid());
 
-        buckets.insert("1778681400000", QJsonObject{{"netCallPremium", -20}, {"netPutPremium", 0}});
-        const auto revised = parse_analytics(AnalyticsKind::Drift, query, {{"data", buckets}});
-        QVERIFY2(revised.error.isEmpty(), qPrintable(revised.error));
-        QCOMPARE(revised.drift.size(), 3);
-        QCOMPARE(revised.drift.last().calls, 40.);
-        QCOMPARE(revised.drift.last().puts, 35.);
+        auto same_time = latest;
+        same_time.insert("strike", 6000);
+        same_time.insert("price", 9999);
+        const auto unclear = parse(AnalyticsKind::Gamma, q, {same_time, latest, earlier});
+        QVERIFY(unclear.error.isEmpty());
+        QVERIFY(!unclear.spot && unclear.strikes.size() == 3);
+        auto missing = latest;
+        missing.remove("price");
+        const auto no_price = parse(AnalyticsKind::Gamma, q, {missing, earlier});
+        QVERIFY(no_price.error.isEmpty() && !no_price.spot);
+        missing.remove("time");
+        const auto undated = parse(AnalyticsKind::Gamma, q, {missing});
+        QVERIFY(undated.error.isEmpty() && !undated.spot && !undated.as_of.isValid());
+        q.expiration = QDate(2026, 5, 15);
+        auto exact = earlier;
+        exact.insert("expiry", QStringLiteral("2026-05-15"));
+        QVERIFY(parse(AnalyticsKind::Nodes, q, {exact}).error.isEmpty());
+        exact.insert("expiry", QStringLiteral("2026-05-22"));
+        QVERIFY(!parse(AnalyticsKind::Nodes, q, {exact}).error.isEmpty());
     }
 
-    void sample_consistency_and_instrument_identity() {
-        const auto query = query_for("spx");
-        auto near = query;
-        near.expiration = QDate(2026, 5, 15);
-        auto far = query;
-        far.expiration = QDate(2026, 5, 22);
-        const auto all = sample_analytics(AnalyticsKind::Gamma, query);
-        const auto one = sample_analytics(AnalyticsKind::Gamma, near);
-        const auto two = sample_analytics(AnalyticsKind::Gamma, far);
-        QCOMPARE(all.ticker, QString("SPX"));
-        QVERIFY(all.spot == 5972.5);
-        QVERIFY(!all.strikes.isEmpty());
-        QCOMPARE(one.strikes.size(), all.strikes.size());
-        QCOMPARE(two.strikes.size(), all.strikes.size());
-        for (qsizetype i = 0; i < all.strikes.size(); ++i) {
-            QCOMPARE(all.strikes[i].strike, one.strikes[i].strike);
-            QCOMPARE(all.strikes[i].strike, two.strikes[i].strike);
-            QVERIFY(all.strikes[i].gex && one.strikes[i].gex && two.strikes[i].gex);
-            QCOMPARE(*all.strikes[i].gex, *one.strikes[i].gex + *two.strikes[i].gex);
-        }
-
-        const auto drift = sample_analytics(AnalyticsKind::Drift, query);
-        QCOMPARE(drift.drift.size(), 60);
-        QCOMPARE(drift.drift.front().time.time(), QTime(9, 30));
-        QCOMPARE(drift.drift.back().time.time(), QTime(14, 25));
-        QCOMPARE(drift.quote_time.time(), QTime(14, 30));
-        QCOMPARE(drift.drift.back().calls, 3900000.);
-        QCOMPARE(drift.drift.back().puts, -1020000.);
-        const auto near_drift = sample_analytics(AnalyticsKind::Drift, near);
-        const auto far_drift = sample_analytics(AnalyticsKind::Drift, far);
-        QCOMPARE(near_drift.drift.size(), drift.drift.size());
-        QCOMPARE(far_drift.drift.size(), drift.drift.size());
-        for (qsizetype i = 0; i < drift.drift.size(); ++i) {
-            QCOMPARE(drift.drift[i].calls, near_drift.drift[i].calls + far_drift.drift[i].calls);
-            QCOMPARE(drift.drift[i].puts, near_drift.drift[i].puts + far_drift.drift[i].puts);
-        }
-
-        const auto spy = sample_analytics(AnalyticsKind::Gamma, query_for("SPY"));
-        QVERIFY(spy.spot == 597.25);
-        QCOMPARE(spy.ticker, QString("SPY"));
-        auto es = query_for("ES");
-        QVERIFY(validate_analytics(AnalyticsKind::Gamma, es).isEmpty()); // ES is also a US equity ticker.
-        QVERIFY(!sample_analytics(AnalyticsKind::Gamma, es).spot);       // Never substitute a sample SPX quote.
-        for (const auto& symbol : {"ES=F", "/ES", "CME:ES", ""}) {
-            auto future = query_for(symbol);
-            QVERIFY(!validate_analytics(AnalyticsKind::Gamma, future).isEmpty());
-        }
-        auto weekend = query;
-        weekend.session_date = QDate(2026, 5, 16);
-        const auto empty = sample_analytics(AnalyticsKind::Gamma, weekend);
-        QVERIFY(empty.strikes.isEmpty() && !empty.spot && !empty.quote_time.isValid());
+    void minute_net_premium() {
+        const auto q = query_for();
+        auto first = tick("2026-05-13 16:00:00+00:00", "-50.25", "20.55");
+        first.insert("close", "5972.75");
+        auto next = tick("2026-05-13T16:01:00Z", "70.25", "-45.55");
+        next.insert("close", QJsonValue::Null); // index price is optional without CBOE index access.
+        const auto p = parse(AnalyticsKind::Drift, q, {next, first});
+        QVERIFY2(p.error.isEmpty(), qPrintable(p.error));
+        QCOMPARE(p.drift.size(), 2);
+        QCOMPARE(p.drift.front().calls, -50.25);
+        QCOMPARE(p.drift.front().puts, 20.55);
+        QCOMPARE(p.drift.back().calls, 20.);
+        QCOMPARE(p.drift.back().puts, -25.);
+        QCOMPARE(p.drift.front().time.secsTo(p.drift.back().time), 60LL);
+        QVERIFY(p.drift.front().spot == 5972.75 && !p.drift.back().spot && !p.spot && !p.quote_time.isValid());
+        QCOMPARE(p.as_of, p.drift.back().time);
+        next.insert("net_put_premium", 20.);
+        const auto updated = parse(AnalyticsKind::Drift, q, {first, next});
+        QCOMPARE(updated.drift.size(), 2);
+        QCOMPARE(updated.drift.back().puts, 40.55);
     }
 
-    void empty_and_malformed_payloads() {
-        const auto query = query_for();
+    void malformed_responses_clear_entire_book() {
+        const auto q = query_for();
         for (auto kind : {AnalyticsKind::Gamma, AnalyticsKind::Drift}) {
-            const auto empty = parse_analytics(kind, query, object(R"({"data":{}})"));
-            QVERIFY2(empty.error.isEmpty(), qPrintable(empty.error));
-            QVERIFY(empty.strikes.isEmpty() && empty.drift.isEmpty() && !empty.spot);
-            const auto broken = parse_analytics(kind, query, object(R"({"data":[]})"));
-            QVERIFY(!broken.error.isEmpty());
+            QVERIFY(!parse_analytics(kind, q, {}).error.isEmpty());
+            QVERIFY(parse(kind, q, {}).error.isEmpty());
+            QVERIFY(!parse(kind, q, {5}).error.isEmpty());
         }
-        const auto foreign = parse_analytics(
-            AnalyticsKind::Gamma, query,
-            object(R"({"data":{"SPY":{"stockPrice":500,"exposureMap":{"2026-05-15":{"500":{"callExposure":100}}}}}})"));
-        QVERIFY(foreign.strikes.isEmpty() && !foreign.spot);
-        for (const QByteArray invalid_cells : {R"({"5975":{"callExposure":4},"5975.0":{"putExposure":-3}})",
-                                               R"({"5975":{"callExposure":4},"5980":{"putExposure":"bad"}})",
-                                               R"({"5975":{"callExposure":1e308,"putExposure":1e308}})"}) {
-            const auto malformed =
-                object(R"({"data":{"SPX":{"stockPrice":5972.5,"exposureMap":{"2026-05-15":)" + invalid_cells + "}}}}");
-            const auto rejected = parse_analytics(AnalyticsKind::Gamma, query, malformed);
-            QVERIFY(!rejected.error.isEmpty());
-            QVERIFY(rejected.strikes.isEmpty() && !rejected.spot);
+        const auto valid = exposure("5000");
+        for (const auto& bad : {exposure("5000.00"), exposure("5900", "1e308", "1e308"), exposure("5900", "NaN", "120"),
+                                exposure("5900", "120", ""), exposure("5900", "0", "40", "2026-05-13T12:00:00"),
+                                exposure("5900", "0", "40", "2026-05-14T18:30:00Z")}) {
+            auto p = parse(AnalyticsKind::Gamma, q, {valid, bad});
+            QVERIFY(!p.error.isEmpty() && p.strikes.isEmpty() && !p.spot && !p.as_of.isValid());
         }
-        for (
-            const QByteArray bad :
-            {R"({"data":{"not-a-timestamp":{"netCallPremium":20,"netPutPremium":0}}})",
-             R"({"data":{"1778680800000":{"netCallPremium":20,"netPutPremium":0},"1778681100000":{"netPutPremium":5}}})",
-             R"({"data":{"1778680800000":{"netCallPremium":"invalid","netPutPremium":5}}})"}) {
-            const auto broken = parse_analytics(AnalyticsKind::Drift, query, object(bad));
-            QVERIFY(!broken.error.isEmpty());
-            QVERIFY(broken.drift.isEmpty()); // A damaged response must not look like a partial signal.
+        auto foreign = exposure();
+        foreign.insert("ticker", "SPY");
+        QVERIFY(!parse(AnalyticsKind::Gamma, q, {foreign}).error.isEmpty());
+        const auto a = tick("2026-05-13T16:00:00Z", "1", "2");
+        auto missing_leg = tick("2026-05-13T16:01:00Z", "1", "2");
+        missing_leg.remove("net_call_premium");
+        for (const auto& bad :
+             {a, missing_leg, tick("2026-05-13T16:01:02Z", "1", "2"), tick("2026-05-12T16:01:00Z", "1", "2")}) {
+            const auto p = parse(AnalyticsKind::Drift, q, {a, bad});
+            QVERIFY(!p.error.isEmpty() && p.drift.isEmpty() && !p.spot);
         }
+        const auto invalid =
+            QJsonDocument::fromJson(R"({"data":[{"strike":"5000","call_gamma_oi":"4","put_gamma_oi":null}]})");
+        QVERIFY(!parse_analytics(AnalyticsKind::Gamma, q, invalid.object()).error.isEmpty());
+    }
+
+    void offline_examples_and_contract_identity() {
+        for (const auto& symbol : {"SPX", "SPY", "NDX", "QQQ"}) {
+            auto q = query_for(symbol);
+            auto next = q;
+            q.expiration = QDate(2026, 5, 15);
+            next.expiration = QDate(2026, 5, 22);
+            const auto all = sample_analytics(AnalyticsKind::Gamma, query_for(symbol));
+            const auto first = sample_analytics(AnalyticsKind::Nodes, q);
+            const auto second = sample_analytics(AnalyticsKind::Nodes, next);
+            QCOMPARE(all.strikes.size(), 13);
+            QCOMPARE(first.strikes.size(), 13);
+            QCOMPARE(second.strikes.size(), 13);
+            for (int i = 0; i < 13; ++i) {
+                QCOMPARE(*all.strikes[i].gex, *first.strikes[i].gex + *second.strikes[i].gex);
+                QCOMPARE(all.strikes[i].strike, first.strikes[i].strike);
+            }
+            QCOMPARE(all.as_of.time(), QTime(14, 30));
+            const auto drift = sample_analytics(AnalyticsKind::Drift, query_for(symbol));
+            QCOMPARE(drift.drift.size(), 60);
+            QCOMPARE(drift.drift.front().time.time(), QTime(9, 30));
+            QCOMPARE(drift.drift.back().time.time(), QTime(10, 29));
+            QVERIFY(!sample_analytics(AnalyticsKind::Drift, q).error.isEmpty());
+        }
+        const auto spy = sample_analytics(AnalyticsKind::Drift, query_for("SPY"));
+        QCOMPARE(spy.drift.back().calls, 390000.);
+        QCOMPARE(spy.drift.back().puts, -102000.);
+        for (const auto& future : {"/ES", "ES=F", "CME:NQ", ""}) {
+            QVERIFY(!validate_analytics(AnalyticsKind::Gamma, query_for(future)).isEmpty());
+        }
+        QVERIFY(
+            sample_analytics(AnalyticsKind::Gamma, query_for("ES")).strikes.isEmpty()); // Never silently source SPX.
+        auto weekend = query_for();
+        weekend.session_date = QDate(2026, 5, 16);
+        QVERIFY(sample_analytics(AnalyticsKind::Gamma, weekend).strikes.isEmpty());
     }
 };
 

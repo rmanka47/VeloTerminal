@@ -1,0 +1,6 @@
+<RCC>
+  <qresource prefix="/unusual_whales">
+    <file>catalog.json</file>
+    <file>samples.json</file>
+  </qresource>
+</RCC>

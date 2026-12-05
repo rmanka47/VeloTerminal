@@ -54,8 +54,9 @@ WatchlistOutcome add_to_watchlist(const QString& symbol, const QString& display_
 /// Names of the user's watchlists (sync, small; GUI thread).
 QStringList watchlist_names();
 
-/// Opens AI Chat with `text` in its composer (not sent).
-void ask_ai(const Ctx& ctx, const QString& text);
+enum class DraftMode { Replace, AppendReadOnly };
+/// Opens AI Chat with an unsent draft. AppendReadOnly preserves typed text and switches off chat tools.
+void ask_ai(const Ctx& ctx, const QString& text, DraftMode mode = DraftMode::Replace);
 
 /// ActionRegistry::invoke(id) with this window as the focused frame. false + error on failure.
 bool invoke_action(const Ctx& ctx, const QString& action_id, const QVariantMap& args, QString* error = nullptr);

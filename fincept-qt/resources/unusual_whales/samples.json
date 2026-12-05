@@ -1,0 +1,48 @@
+{
+  "/api/market/market-tide": [
+    {"timestamp":"2025-03-10T14:00:00Z","net_call_premium":"150000.00","net_put_premium":"-25000.00","net_volume":42},
+    {"timestamp":"2025-03-10T14:05:00Z","net_call_premium":"204000.00","net_put_premium":"-31000.00","net_volume":58}
+  ],
+  "/api/stock/{ticker}/gex-levels": [
+    {"date":"2025-03-10","time":"2025-03-10T14:05:00Z","source":"vol","call_wall":"585","put_wall":"575","gamma_flip":"579","gamma_magnet":"580","nearby_flips":["578","579"]}
+  ],
+  "/api/screener/option-contracts": [
+    {"option_symbol":"SPY250321C00585000","option_type":"call","expiry":"2025-03-21","strike":"585","stock_price":"580.12","volume":820,"open_interest":4100,"sweep_volume":160,"trades":74},
+    {"option_symbol":"SPY250321P00575000","option_type":"put","expiry":"2025-03-21","strike":"575","stock_price":"580.12","volume":620,"open_interest":3200,"sweep_volume":85,"trades":52}
+  ],
+  "/api/stock/{ticker}/oi-change": [
+    {"underlying_symbol":"SPY","option_symbol":"SPY250321C00585000","curr_date":"2025-03-10","last_date":"2025-03-07","curr_oi":4100,"last_oi":4000,"oi_diff_plain":100,"oi_change":"0.025"},
+    {"underlying_symbol":"SPY","option_symbol":"SPY250321P00575000","curr_date":"2025-03-10","last_date":"2025-03-07","curr_oi":3200,"last_oi":4000,"oi_diff_plain":-800,"oi_change":"-0.20"}
+  ],
+  "/api/stock/{ticker}/iv-rank": [
+    {"date":"2025-03-07","close":"579.50","volatility":"0.19","iv_rank_1y":"0.42"},
+    {"date":"2025-03-10","close":"580.12","volatility":"0.21","iv_rank_1y":"0.49"}
+  ],
+  "/api/stock/{ticker}/volatility/term-structure": [
+    {"date":"2025-03-10","expiry":"2025-03-21","dte":11,"volatility":"0.21","implied_move":"15.20"},
+    {"date":"2025-03-10","expiry":"2025-04-17","dte":38,"volatility":"0.23","implied_move":"32.40"}
+  ],
+  "/api/darkpool/{ticker}": [
+    {"ticker":"SPY","executed_at":"2025-03-10T14:01:00Z","size":2000,"price":"580.10","premium":"1160200.00"},
+    {"ticker":"SPY","executed_at":"2025-03-10T14:03:00Z","size":1250,"price":"580.12","premium":"725150.00"}
+  ],
+  "/api/futures/contracts": [
+    {"name":"ESH5","product":"ES","expiry":"2025-03-21","tick_size":"0.25","tick_value":"12.50","multiplier":"50","volume":67000},
+    {"name":"NQH5","product":"NQ","expiry":"2025-03-21","tick_size":"0.25","tick_value":"5.00","multiplier":"20","volume":39200}
+  ],
+  "/api/futures/{contract}/candles": [
+    {"date":"2025-03-10","start":"2025-03-10T14:00:00Z","end":"2025-03-10T14:05:00Z","o":"5800.00","h":"5802.50","l":"5799.00","c":"5801.25","v":620},
+    {"date":"2025-03-10","start":"2025-03-10T14:05:00Z","end":"2025-03-10T14:10:00Z","o":"5801.25","h":"5803.00","l":"5800.25","c":"5802.00","v":570}
+  ],
+  "/api/futures/{contract}/trades": [
+    {"executed_at":"2025-03-10T14:02:00Z","price":"5801.00","price_display":"5801.00","size":7,"is_block":false},
+    {"executed_at":"2025-03-10T14:02:03Z","price":"5801.25","price_display":"5801.25","size":3,"is_block":false}
+  ],
+  "/api/futures/flow": [
+    {"sym":"ESH5","product":"ES","executed_at":"2025-03-10T14:02:00Z","price":"5801.00","size":7,"is_block":false},
+    {"sym":"NQH5","product":"NQ","executed_at":"2025-03-10T14:02:08Z","price":"20100.25","size":4,"is_block":false}
+  ],
+  "/api/option-trades/multi-leg": [
+    {"ticker":"SPY","executed_at":"2025-03-10T14:03:00Z","strategy":"call_vertical_spread","leg_count":2,"min_strike":"580","max_strike":"585","strikes":["580","585"],"size":20}
+  ]
+}

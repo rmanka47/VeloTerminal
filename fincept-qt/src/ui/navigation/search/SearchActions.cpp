@@ -34,18 +34,18 @@ QWidget* sa_find_screen(QWidget* window, const char* class_name) {
     return nullptr;
 }
 
-void sa_prefill_ai(QPointer<QWidget> window, const QString& text, int attempts_left) {
+void sa_prefill_ai(QPointer<QWidget> window, const QVariantMap& state, int attempts_left) {
     if (!window)
         return;
     if (QWidget* chat = sa_find_screen(window.data(), "fincept::screens::AiChatScreen")) {
         if (auto* stateful = dynamic_cast<fincept::screens::IStatefulScreen*>(chat)) {
             // restore_state({"draft"}) only fills the composer (AiChatScreen.cpp): nothing is sent.
-            stateful->restore_state(QVariantMap{{QStringLiteral("draft"), text}});
+            stateful->restore_state(state);
             return;
         }
     }
     if (attempts_left > 0)
-        QTimer::singleShot(60, window.data(), [window, text, attempts_left]() { sa_prefill_ai(window, text, attempts_left - 1); });
+        QTimer::singleShot(60, window.data(), [window, state, attempts_left]() { sa_prefill_ai(window, state, attempts_left - 1); });
 }
 
 } // namespace
@@ -209,14 +209,20 @@ WatchlistOutcome add_to_watchlist(const QString& symbol, const QString& display_
     return out;
 }
 
-void ask_ai(const Ctx& ctx, const QString& text) {
+void ask_ai(const Ctx& ctx, const QString& text, DraftMode mode) {
     open_screen(ctx, QStringLiteral("ai_chat"));
     const QPointer<QWidget> window = ctx.window;
     const QString draft = text.trimmed();
     if (!window || draft.isEmpty())
         return;
+    QVariantMap state{{QStringLiteral("draft"), draft}};
+    if (mode == DraftMode::AppendReadOnly) {
+        state.insert(QStringLiteral("append_draft"), true);
+        state.insert(QStringLiteral("tools_on"), false);
+        state.insert(QStringLiteral("nav_on"), false);
+    }
     // After the queued navigation has materialised the screen.
-    QMetaObject::invokeMethod(window.data(), [window, draft]() { sa_prefill_ai(window, draft, 8); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(window.data(), [window, state]() { sa_prefill_ai(window, state, 8); }, Qt::QueuedConnection);
     LOG_INFO(kTag, logf("AI Chat opened from search with a draft", {{"chars", draft.size()}}));
 }
 

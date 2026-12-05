@@ -2,6 +2,7 @@
 
 #include "core/result/Result.h"
 #include "services/quant_data/QuantDataAnalytics.h"
+#include "services/quant_data/QuantDataFlow.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -10,12 +11,13 @@
 #include <QString>
 
 #include <functional>
+#include <memory>
 
 class QNetworkAccessManager;
 class QNetworkReply;
 
-namespace fincept::quantdata {
-struct FlowQuery;
+namespace fincept::uwaccount {
+class Request;
 }
 
 namespace fincept::services {
@@ -29,21 +31,34 @@ class QuantDataClient : public QObject {
     explicit QuantDataClient(QNetworkAccessManager& network, QObject* parent = nullptr);
     ~QuantDataClient() override;
 
+    static QString credential_name() { return QStringLiteral("unusual_whales/api_key"); }
     Result<bool> has_api_key() const;
     Result<void> save_api_key(const QString& key);
     Result<void> remove_api_key();
 
     void fetch(const quantdata::FlowQuery& query, const QJsonArray& cursor = {});
     void fetch_analytics(quantdata::AnalyticsKind kind, const quantdata::AnalyticsQuery& query);
+    /// GET a URL built by the read-only research or futures catalog.
+    void fetch_research(const QUrl& url);
+    /// An opaque handle binding a single UI review to the active credential and storage generation.
+    Result<QByteArray> account_credential_stamp() const;
+    void submit_account(const uwaccount::Request& request, const QByteArray& expected_stamp);
     void cancel();
 
   signals:
-    void response_received(const QJsonObject& page);
+    void response_received(const fincept::quantdata::FlowPage& page);
+    void research_received(const QJsonObject& payload);
+    void account_received(const QJsonObject& payload);
     void analytics_received(const fincept::quantdata::AnalyticsPage& page);
     void request_failed(const QString& message);
 
   private:
-    void post(const QUrl& endpoint, const QJsonObject& body, std::function<void(const QJsonObject&)> receive);
+    struct AnalyticsBatch;
+    enum class ReplyShape { Object, Research, Account };
+    void send_json(const QUrl& url, std::function<void(const QJsonObject&, qsizetype)> receive,
+                   ReplyShape shape = ReplyShape::Object, const QByteArray& method = "GET",
+                   const QJsonObject& body = {}, const QByteArray& expected_stamp = {});
+    void fetch_analytics_page(const std::shared_ptr<AnalyticsBatch>& batch);
 
     QNetworkAccessManager* network_;
     QPointer<QNetworkReply> active_;

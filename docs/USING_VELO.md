@@ -21,30 +21,26 @@ Velo Terminal is a desktop workstation for researching investments, following ma
 
 ## Options Flow
 
-Open **Navigate → Trading & Portfolio → Options Flow**, or press **Ctrl+Shift+P** and search for **Options Flow**. It starts with fictional sample trades stored in the app. Try **SPY**, set **Min. premium (USD)** to **250,000**, and select a row to inspect its strike, expiration, and trade details. Premium is the total dollar value of the reported options trade. **Expires this week** uses the week of the selected session.
+Open **Navigate → Trading & Portfolio → Options Flow**, or press **Ctrl+Shift+P** and search for **Unusual Whales**. Velo opens with fictional sample data. Start with SPY. Use the ticker, session and expiration controls available on the current tab.
 
-When you have a Quant Data API subscription and have signed the provider’s market-data agreement, select **Quant Data** under **Source**, click **API key…**, and save your key. Velo keeps it in the encrypted credential store for your local profile. Pick a ticker and a U.S. trading session, then click **Refresh** to request consolidated options trades. **Load more** retrieves the next page. For ongoing updates, turn on the optional 30-second refresh while viewing the first page.
+| View | How to use it |
+| --- | --- |
+| **Flow Alerts** | Select an alert to see which rule it triggered, its contract, the number of trades and the premium. One alert can group several executions. Filter by ticker, minimum premium, sweeps or contracts expiring that week. Details flag sweep, floor, multi-leg and all-opening activity when the provider reports it. |
+| **Price & Gamma** | Compare the reference price with open-interest-based gamma exposure at each strike. Choose all expirations or one expiration. Exposure is expressed in dollars per 1% underlying move. The reference is the price used in the calculation. For an index it may be estimated from the at-the-money strike. |
+| **Net Premium** | Compare cumulative net call premium with cumulative net put premium for one trading session. A line rising by $100,000 means $100,000 more premium traded at the ask than at the bid during that interval. Each series uses one-minute buckets across expirations. The separate price axis appears when the feed supplies the underlying candle close. |
+| **Data Explorer** | Find a dataset by category or search, set its supported parameters and fetch it. Select a row to inspect its individual fields. **Ask about row…** opens an unsent AI Chat draft for public results. The 12 options and futures quick picks include Market Tide, gamma walls and flips, open-interest changes, volatility, dark pools and CME candles. Use search for the full catalog. |
+| **Live Stream** | Pick a channel and, where required, enter a ticker or dated futures symbol. Click **Connect** to join that channel. Clicking **Disconnect** or leaving the view ends the subscription. The screen keeps a bounded recent list and reports skipped events during heavy bursts. |
+| **Account Tools** | Review the planned provider-side change and confirm it to create an alert or manage a stock or option watchlist. Your saved alerts, watchlists and Trading Journal data can be read under **Data Explorer → My account**. |
 
-Compare **Latest trade (ET)** with **Retrieved (UTC)**. A freshly fetched historical session can still show trades from days ago. If a request fails, the screen reports the error. You can return to **Sample data** at any time.
-
-The Quant Data screen reads options activity. Your equity quotes and broker orders continue to use the accounts configured in **Equity Trading**. Quant Data manages subscriptions and exchange agreements. [Quant Data’s API plans](https://quantdata.us/api) · [Consolidated options flow](https://quantdata.us/api/docs/endpoints/order-flow-consolidated)
-
-### Price & Gamma and Net Drift
-
-In **Options Flow**, choose **Sample data** and select a chart. Try **SPY** or **SPX**. Switch to **Quant Data** when you have API access, enter the ticker and session you want, and refresh the selected view.
-
-- **Price & Gamma** marks the underlying price on a chart of net gamma exposure at each option strike. The bar length shows dollars of exposure per 1% move in the underlying. For example, if the price marker is $598 and a large bar is at $600, that concentration is $2 above the underlying. Positive and negative bars show the sign of the reported exposure. Turn on **Specific date** to limit the chart to one expiration.
-- **Net Drift** tracks two running totals for the selected session. One sums net call premium, and the other sums net put premium. If the call line rises by $100,000, the provider classified $100,000 more call premium as buyer-initiated than seller-initiated over that interval. Both lines can rise together. The chart uses five-minute buckets and shows the underlying price on a separate axis when the provider includes it.
-
-The session date identifies the trading day. On a historical session the figures describe that day even if you refresh now. [Quant Data exposure by strike](https://quantdata.us/api/docs/endpoints/exposure-by-strike) · [Quant Data net drift](https://quantdata.us/api/docs/endpoints/net-drift)
+When you have an **Unusual Whales API token**, choose **Unusual Whales** under **Source**, open **API key…** and save the token. Velo stores it encrypted in the local profile, using a separate entry from older Quant Data credentials. Select a view and explicitly request data. Check both the trading session and the time shown. An API refresh can return historical or delayed data. Your provider entitlements determine which datasets, history and streams you can use. [Provider API and plans](https://unusualwhales.com/public-api) · [Full Velo dataset and stream inventory](UNUSUAL_WHALES.md)
 
 ### Option nodes on the F&O chart and chain
 
-Open **F&O → Chain → Sample chart & chain**. Choose **SPX** to try a futures overlay. Choose **SPY** for an ETF chart. Velo draws up to five horizontal lines at the listed strikes with the largest absolute net gamma for the selected expiration. Find the same strike in the chain to read its signed net GEX in dollars per 1% move. Those lines show one snapshot across the chart. Price can move through them in either direction.
+Open **F&O → Chain → Sample chart & chain**. Choose **SPX** for an ES example, **NDX** for NQ, or **SPY** / **QQQ** for the original ETF strikes. The chart and chain show up to five listed strikes with the largest absolute net gamma exposure for that expiration. The sign is retained. One exposure snapshot is displayed across the chart.
 
-With your Quant Data key saved in Options Flow, load a U.S. option chain under the free delayed source, expand **Price chart & GEX levels** and click **Load Quant Data snapshot**. Velo requests exposure for the chain’s symbol, quoted trading session and expiration. When a chain supplies only its download time, as the current Databento chain does, Velo leaves the overlay unavailable. You can still select a session explicitly in Options Flow. Five-minute candles come from Yahoo Finance and may be delayed. The chart shows the last bar time and identifies when the exact exposure time is unavailable.
+With your token saved, select a dated U.S. option chain under the free delayed source, expand **Price chart & GEX levels** and click **Load Unusual Whales GEX**. Velo matches the underlying, verified trading session and expiration. A chain that reports only its retrieval date cannot be joined to exposure. Each strike may have a different latest recalculation time.
 
-On an **SPX** or **NDX** chain, the chart instrument menu also offers **ES** or **NQ** futures, respectively. For example, if ES closed 12 points above SPX in the same five-minute bar, Velo draws the 6000 SPX node at approximately 6012 on ES. The chain keeps the original 6000 strike. The chart labels this estimate and requires matching bar times.
+For CME prices, choose **ES dated contracts · Unusual Whales** on SPX, or the corresponding **NQ** choice on NDX. Click **Find CME contracts**, choose a contract and click **Load 5m candles**. This path uses the selected futures contract’s candles and requires the relevant provider entitlement. The continuous-futures choice uses Yahoo Finance and may be delayed. The cash-index reference uses Yahoo Finance. Velo requires a matching pair of closed five-minute bars to estimate an index strike’s futures level. For example, when ES trades 8.25 points above SPX, Velo plots the 6,000 SPX strike at 6,008.25 on ES. The chain keeps the original 6,000 strike. Prices and gamma levels are research data. Order routing remains with your connected broker.
 
 ## Try a paper trade without spending money
 

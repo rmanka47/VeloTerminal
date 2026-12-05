@@ -444,8 +444,10 @@ void AiChatScreen::restore_state(const QVariantMap& state) {
         sessions_->set_search_text(search_text);
 
     const QString draft = state.value("draft").toString();
-    if (composer_ && !draft.isEmpty())
-        composer_->set_text(draft);
+    if (composer_ && !draft.isEmpty()) {
+        const auto previous = state.value("append_draft").toBool() ? composer_->text() : QString();
+        composer_->set_text(previous.isEmpty() ? draft : previous + QStringLiteral("\n\n") + draft);
+    }
 
     // Attached files — restored only while they still exist on disk (metadata only).
     QStringList paths = state.value("attached_files").toStringList();

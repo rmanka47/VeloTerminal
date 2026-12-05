@@ -1,89 +1,22 @@
+#include "UnusualWhalesTestTransport.h"
 #include "services/quant_data/QuantDataAnalytics.h"
 #include "services/quant_data/QuantDataClient.h"
 #include "services/quant_data/QuantDataFlow.h"
+#include "services/unusual_whales/UnusualWhalesAccountActions.h"
 #include "storage/secure/SecureStorage.h"
 
-#include <QBuffer>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QSignalSpy>
+#include <QUrlQuery>
 #include <QtTest>
 
 using namespace fincept;
+using namespace fincept::test::uw;
 using services::QuantDataClient;
 
 namespace {
-
-class MemorySecrets final : public ISecretBackend {
-    QHash<QString, QString> values_;
-
-  public:
-    SecretRead read(const QString& key) override {
-        return values_.contains(key) ? SecretRead::found_value(values_.value(key)) : SecretRead::not_found();
-    }
-    Result<void> write(const QString& key, const QString& value) override {
-        values_.insert(key, value);
-        return Result<void>::ok();
-    }
-    Result<void> erase(const QString& key) override {
-        values_.remove(key);
-        return Result<void>::ok();
-    }
-    Result<void> erase_all() override {
-        values_.clear();
-        return Result<void>::ok();
-    }
-};
-
-class LocalReply final : public QNetworkReply {
-    QBuffer body_;
-
-  public:
-    LocalReply(const QNetworkRequest& request, QObject* parent) : QNetworkReply(parent) {
-        setRequest(request);
-        setUrl(request.url());
-        open(QIODevice::ReadOnly | QIODevice::Unbuffered);
-    }
-    void complete(int status, const QByteArray& data) {
-        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);
-        if (status == 302)
-            setAttribute(QNetworkRequest::RedirectionTargetAttribute, QUrl("https://other.invalid"));
-        body_.setData(data);
-        body_.open(QIODevice::ReadOnly);
-        emit readyRead();
-        setFinished(true);
-        emit finished();
-    }
-    void abort() override {
-        setError(OperationCanceledError, "Cancelled");
-        setFinished(true);
-        emit finished();
-    }
-    qint64 bytesAvailable() const override { return body_.bytesAvailable() + QNetworkReply::bytesAvailable(); }
-
-  protected:
-    qint64 readData(char* data, qint64 size) override { return body_.read(data, size); }
-};
-
-class RecordingNetwork final : public QNetworkAccessManager {
-  public:
-    int calls = 0;
-    Operation operation = UnknownOperation;
-    QNetworkRequest request;
-    QByteArray body;
-    LocalReply* reply = nullptr;
-
-  protected:
-    QNetworkReply* createRequest(Operation op, const QNetworkRequest& req, QIODevice* data) override {
-        ++calls;
-        operation = op;
-        request = req;
-        body = data ? data->readAll() : QByteArray{};
-        reply = new LocalReply(req, this);
-        return reply;
-    }
-};
 
 quantdata::FlowQuery valid_query() {
     quantdata::FlowQuery query;
@@ -108,6 +41,10 @@ class TestQuantDataClient : public QObject {
         RecordingNetwork network;
         QuantDataClient client(network);
         QSignalSpy failure(&client, &QuantDataClient::request_failed);
+        // Upgrading a profile must never migrate, use or overwrite the other provider's credential.
+        auto& store = SecureStorage::instance();
+        QVERIFY(store.store_verified("quant_data/api_key", "other-provider-fixture").is_ok());
+        QCOMPARE(QuantDataClient::credential_name(), QString("unusual_whales/api_key"));
         QVERIFY(!client.has_api_key().value());
         client.fetch(valid_query());
         QTRY_COMPARE(failure.size(), 1);
@@ -120,25 +57,26 @@ class TestQuantDataClient : public QObject {
         client.fetch(valid_query());
         QTRY_COMPARE(failure.size(), 2);
         QCOMPARE(network.calls, 0);
+        QCOMPARE(store.read("quant_data/api_key").value, QString("other-provider-fixture"));
     }
 
     void authenticated_request_and_error_redaction() {
         RecordingNetwork network;
         QuantDataClient client(network);
-        const QByteArray fakeKey = "fixture-only-quantdata-key";
+        const QByteArray fakeKey = "fixture-only-whales-key";
         QVERIFY(client.save_api_key(QString::fromLatin1(fakeKey)).is_ok());
         QSignalSpy failure(&client, &QuantDataClient::request_failed);
         QSignalSpy success(&client, &QuantDataClient::response_received);
         const auto query = valid_query();
-        const QJsonArray cursor{"1747137612000", "print-007"};
-        client.fetch(query, cursor);
+        client.fetch(query);
         QCOMPARE(network.calls, 1);
-        QCOMPARE(network.operation, QNetworkAccessManager::PostOperation);
-        QCOMPARE(network.request.url(), QUrl("https://api.quantdata.us/v1/options/tool/order-flow/consolidated"));
+        QCOMPARE(network.operation, QNetworkAccessManager::GetOperation);
+        QCOMPARE(network.request.url(), quantdata::flow_endpoint(query));
         QCOMPARE(network.request.rawHeader("Authorization"), "Bearer " + fakeKey);
         QCOMPARE(network.request.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
                  int(QNetworkRequest::ManualRedirectPolicy));
-        QCOMPARE(QJsonDocument::fromJson(network.body).object(), quantdata::request_body(query, cursor));
+        QVERIFY(network.body.isEmpty());
+        QVERIFY(!network.request.url().toEncoded().contains(fakeKey));
         QVERIFY(!network.body.contains(fakeKey));
         network.reply->complete(401, "{\"message\":\"echoed-" + fakeKey + "\"}");
         QTRY_COMPARE(failure.size(), 1);
@@ -171,25 +109,27 @@ class TestQuantDataClient : public QObject {
 
         client.fetch_analytics(quantdata::AnalyticsKind::Gamma, query);
         QCOMPARE(network.calls, 1);
-        QCOMPARE(network.operation, QNetworkAccessManager::PostOperation);
-        QCOMPARE(network.request.url(), quantdata::analytics_endpoint(quantdata::AnalyticsKind::Gamma));
+        QCOMPARE(network.operation, QNetworkAccessManager::GetOperation);
+        QCOMPARE(network.request.url(), quantdata::analytics_endpoint(quantdata::AnalyticsKind::Gamma, query));
         QCOMPARE(network.request.rawHeader("Authorization"), "Bearer " + key);
         QCOMPARE(network.request.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt(),
                  int(QNetworkRequest::ManualRedirectPolicy));
-        QCOMPARE(QJsonDocument::fromJson(network.body).object(),
-                 quantdata::analytics_request_body(quantdata::AnalyticsKind::Gamma, query));
+        QVERIFY(network.body.isEmpty());
         QVERIFY(!network.body.contains(key));
         network.reply->complete(403, "{\"message\":\"echoed-" + key + "\"}");
         QTRY_COMPARE(failure.size(), 2);
         QVERIFY(!failure.last().at(0).toString().contains(QString::fromLatin1(key)));
         QCOMPARE(analytics.size(), 0);
 
+        query.expiration = QDate(2026, 5, 15);
         client.fetch_analytics(quantdata::AnalyticsKind::Nodes, query);
         QCOMPARE(network.calls, 2);
+        query.expiration = {};
         client.fetch_analytics(quantdata::AnalyticsKind::Drift, query);
         QCOMPARE(network.calls, 3);
-        QCOMPARE(network.request.url(), quantdata::analytics_endpoint(quantdata::AnalyticsKind::Drift));
-        network.reply->complete(200, R"({"data":{"1778680800000":{"netCallPremium":25,"netPutPremium":-10}}})");
+        QCOMPARE(network.request.url(), quantdata::analytics_endpoint(quantdata::AnalyticsKind::Drift, query));
+        network.reply->complete(
+            200, R"({"data":[{"tape_time":"2026-05-13T14:00:00Z","net_call_premium":"25","net_put_premium":"-10"}]})");
         QTRY_COMPARE(analytics.size(), 1);
         const auto page = analytics.first().at(0).value<quantdata::AnalyticsPage>();
         QVERIFY2(page.error.isEmpty(), qPrintable(page.error));
@@ -198,6 +138,156 @@ class TestQuantDataClient : public QObject {
         QCOMPARE(page.drift.front().puts, -10.);
         QCOMPARE(failure.size(), 2);
         QCOMPARE(tape.size(), 0);
+    }
+
+    void aggregate_exposure_pages_or_discard_batch() {
+        using namespace quantdata;
+        RecordingNetwork network;
+        QuantDataClient client(network);
+        QVERIFY(client.save_api_key("fixture-only").is_ok());
+        QSignalSpy failure(&client, &QuantDataClient::request_failed);
+        QSignalSpy analytics(&client, &QuantDataClient::analytics_received);
+        const AnalyticsQuery query{"SPY", QDate(2026, 5, 13), {}};
+        const QByteArray first = R"({"data":[{"strike":"600","call_gamma_oi":"150","put_gamma_oi":"-75"}]})";
+        const QByteArray second = R"({"data":[{"strike":"601","call_gamma_oi":"210","put_gamma_oi":"-25"}]})";
+        client.fetch_analytics(AnalyticsKind::Gamma, query);
+        QCOMPARE(QUrlQuery(network.request.url()).queryItemValue("page"), QString("0"));
+        network.reply->complete(200, first);
+        QCOMPARE(QUrlQuery(network.request.url()).queryItemValue("page"), QString("1"));
+        network.reply->complete(200, second);
+        QCOMPARE(QUrlQuery(network.request.url()).queryItemValue("page"), QString("2"));
+        QCOMPARE(analytics.size(), 0);
+        network.reply->complete(200, R"({"data":[]})");
+        QCOMPARE(analytics.size(), 1);
+        QCOMPARE(analytics.last().first().value<AnalyticsPage>().strikes.size(), 2);
+        client.fetch_analytics(AnalyticsKind::Gamma, query);
+        network.reply->complete(200, first);
+        network.reply->complete(200, first);
+        QCOMPARE(failure.size(), 1);
+        QCOMPARE(analytics.size(), 1);
+        client.fetch_analytics(AnalyticsKind::Gamma, query);
+        network.reply->complete(200, first);
+        network.reply->complete(429, "body with fake credential");
+        QCOMPARE(failure.size(), 2);
+        QCOMPARE(analytics.size(), 1);
+    }
+
+    void research_origin_and_key_changes() {
+        RecordingNetwork network;
+        QuantDataClient client(network);
+        QVERIFY(client.save_api_key("fixture-only").is_ok());
+        QSignalSpy failure(&client, &QuantDataClient::request_failed);
+        QSignalSpy data(&client, &QuantDataClient::research_received);
+        const QString base = "https://api.unusualwhales.com";
+        const QList<QString> invalid{"http://api.unusualwhales.com/api/foo",
+                                     base + ":444/api/foo",
+                                     base + "/api/../foo",
+                                     "https://api.unusualwhales.com.example/api/foo",
+                                     "https://evil@api.unusualwhales.com/api/foo",
+                                     base + "/api/foo#section",
+                                     base + "/api/%2e%2e/other",
+                                     base + "/docs",
+                                     "https://api.quantdata.us/api/foo"};
+        for (const auto& url : invalid)
+            client.fetch_research(QUrl(url));
+        QCOMPARE(network.calls, 0);
+        QCOMPARE(failure.size(), invalid.size());
+        const QUrl valid(base + "/api/market/market-tide");
+        client.fetch_research(valid);
+        QCOMPARE(network.calls, 1);
+        QuantDataClient another(network);
+        QVERIFY(another.save_api_key("replaced-fixture").is_ok());
+        network.reply->complete(200, R"({"data":[]})");
+        QCOMPARE(data.size(), 0);
+        QCOMPARE(failure.size(), invalid.size() + 1);
+        client.fetch_research(valid);
+        network.reply->complete(200, R"({"data":[{"alpha":2}]})");
+        QCOMPARE(data.size(), 1);
+        QCOMPARE(data.last().first().toJsonObject().value("data").toArray().size(), 1);
+        client.fetch_research(valid);
+        network.reply->complete(200, R"([{"strike":"600"}])");
+        QCOMPARE(data.size(), 2);
+        QCOMPARE(
+            data.last().first().toJsonObject().value("data").toArray().first().toObject().value("strike").toString(),
+            QString("600"));
+        client.fetch(valid_query());
+        network.reply->complete(200, R"([{"ticker":"SPY"}])");
+        QCOMPARE(failure.size(), invalid.size() + 2);
+    }
+
+    void account_writes_use_only_prepared_methods_and_emit_separate_ack() {
+        using uwaccount::Action;
+        RecordingNetwork net;
+        QuantDataClient client(net);
+        QVERIFY(client.save_api_key("fixture-uw").is_ok());
+        QSignalSpy ack(&client, &QuantDataClient::account_received), fail(&client, &QuantDataClient::request_failed);
+        QSignalSpy research(&client, &QuantDataClient::research_received);
+        const auto approved = client.account_credential_stamp();
+        QVERIFY(approved.is_ok());
+        const QString id = "acf62eab-97d3-4475-847b-c5603f1fbdf5";
+        const QJsonObject list{{"name", "Fixture"}, {"tickers", QJsonArray{"SPY"}}};
+        const auto create = uwaccount::prepare(Action::CreateStocks, {}, list);
+        const auto replace = uwaccount::prepare(Action::ReplaceStocks, id, list);
+        const auto remove = uwaccount::prepare(Action::DeleteStocks, id, {});
+        QVERIFY(create.is_ok() && replace.is_ok() && remove.is_ok());
+        client.submit_account(create.value(), approved.value());
+        QCOMPARE(net.operation, QNetworkAccessManager::PostOperation);
+        QCOMPARE(net.request.url().path(), QString("/api/watchlists/stocks"));
+        QCOMPARE(net.request.rawHeader("Authorization"), QByteArray("Bearer fixture-uw"));
+        QCOMPARE(QJsonDocument::fromJson(net.body).object(), create.value().body());
+        net.reply->complete(200, R"({"data":{"name":"Fixture"}})");
+        QCOMPARE(ack.size(), 1);
+        client.submit_account(replace.value(), approved.value());
+        QCOMPARE(net.operation, QNetworkAccessManager::PutOperation);
+        QCOMPARE(net.request.url().path(), QString("/api/watchlists/stocks/") + id);
+        net.reply->complete(403, "fixture-uw");
+        QCOMPARE(fail.size(), 1);
+        QVERIFY(!fail.last().first().toString().contains("fixture-uw"));
+        QCOMPARE(ack.size(), 1);
+        client.submit_account(remove.value(), approved.value());
+        QCOMPARE(net.operation, QNetworkAccessManager::DeleteOperation);
+        QVERIFY(net.body.isEmpty());
+        net.reply->complete(204, {});
+        QCOMPARE(ack.size(), 2);
+        QVERIFY(ack.last().first().toJsonObject().isEmpty());
+        client.submit_account(create.value(), approved.value());
+        net.reply->complete(302, {});
+        QCOMPARE(fail.size(), 2);
+        QCOMPARE(net.calls, 4);
+        QCOMPARE(research.size(), 0);
+    }
+
+    void account_confirmation_is_bound_to_the_actual_outgoing_credential() {
+        RecordingNetwork net;
+        QuantDataClient client(net), other_window(net);
+        QSignalSpy failure(&client, &QuantDataClient::request_failed);
+        const auto prepared = uwaccount::prepare(uwaccount::Action::CreateStocks, {},
+                                                 {{"name", "Reviewed"}, {"tickers", QJsonArray{"SPY"}}});
+        QVERIFY(prepared.is_ok());
+        QVERIFY(client.account_credential_stamp().is_err());
+        QVERIFY(client.save_api_key("first-account-token").is_ok());
+        const auto first = client.account_credential_stamp();
+        QVERIFY(first.is_ok());
+        QCOMPARE(first.value().size(), 32);
+        client.submit_account(prepared.value(), {});
+        QVERIFY(other_window.save_api_key("other-account-token").is_ok());
+        client.submit_account(prepared.value(), first.value());
+        QVERIFY(other_window.remove_api_key().is_ok());
+        client.submit_account(prepared.value(), first.value());
+        QVERIFY(other_window.save_api_key("first-account-token").is_ok());
+        client.submit_account(prepared.value(), first.value());
+        QCOMPARE(net.calls, 0);
+        QCOMPARE(failure.size(), 4);
+        for (const auto& item : failure) {
+            const auto msg = item.first().toString();
+            QVERIFY(msg.contains("Review"));
+            QVERIFY(!msg.contains("first-account-token") && !msg.contains("other-account-token"));
+        }
+        const auto reviewed = client.account_credential_stamp();
+        QVERIFY(reviewed.is_ok() && reviewed.value() != first.value());
+        client.submit_account(prepared.value(), reviewed.value());
+        QCOMPARE(net.calls, 1);
+        QCOMPARE(net.request.rawHeader("Authorization"), QByteArray("Bearer first-account-token"));
     }
 
     void cancel_and_reuse() {
@@ -213,10 +303,10 @@ class TestQuantDataClient : public QObject {
         QCOMPARE(success.size(), 0);
         client.fetch(valid_query());
         QCOMPARE(network.calls, 2);
-        network.reply->complete(200, R"({"data":[],"nextSearchAfter":null})");
+        network.reply->complete(200, R"({"data":[]})");
         QTRY_COMPARE(success.size(), 1);
         QCOMPARE(failure.size(), 0);
-        QVERIFY(success.first().at(0).toJsonObject().value("data").isArray());
+        QVERIFY(success.first().at(0).value<quantdata::FlowPage>().trades.isEmpty());
     }
 };
 

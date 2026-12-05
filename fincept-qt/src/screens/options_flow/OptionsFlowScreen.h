@@ -30,6 +30,9 @@ class QuantDataClient;
 namespace fincept::screens {
 
 class OptionsFlowChart;
+class UnusualWhalesAccountPanel;
+class UnusualWhalesExplorer;
+class UnusualWhalesStream;
 
 class OptionsFlowScreen : public QWidget {
     Q_OBJECT
@@ -69,11 +72,15 @@ class OptionsFlowScreen : public QWidget {
     QLineEdit* ticker_ = nullptr;
     QDoubleSpinBox* premium_ = nullptr;
     QCheckBox* week_ = nullptr;
+    QCheckBox* sweeps_ = nullptr;
     QGridLayout* filters_ = nullptr;
-    std::array<QWidget*, 5> fields_{};
+    std::array<QWidget*, 6> fields_{};
     QTabBar* views_ = nullptr;
     QStackedWidget* contents_ = nullptr;
     OptionsFlowChart* chart_ = nullptr;
+    UnusualWhalesAccountPanel* account_ = nullptr;
+    UnusualWhalesExplorer* explorer_ = nullptr;
+    UnusualWhalesStream* stream_ = nullptr;
     QCheckBox* exact_expiry_ = nullptr;
     QDateEdit* expiration_ = nullptr;
     QTableWidget* table_ = nullptr;

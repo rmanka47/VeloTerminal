@@ -149,9 +149,9 @@ QWidget* DocsScreen::page_fno() {
             {tr("OPTION NODES"), tr("Open Sample chart & chain in the Chain tab to compare price with the five listed strikes "
                                      "with the largest absolute net gamma. The chart and chain use the same "
                                      "strike levels for the selected expiration. In a dated US chain from the free delayed source, open "
-                                     "Price chart & GEX levels and choose Load Quant Data snapshot after saving your key in Options Flow.")},
+                                     "Price chart & GEX levels and choose Load Unusual Whales GEX after saving your key in Options Flow.")},
             {tr("RELATED CHARTS"), tr("Open Options Flow from the command palette to see the underlying price "
-                                       "against gamma exposure by strike, or track net call and put premium in Net Drift.")},
+                                       "against gamma exposure by strike, or track one-minute net call and put premium in Net Premium.")},
             {tr("SYMBOL LINKING"), tr("F&O joins colour link groups, so the underlying follows the linked panels.")},
         });
 }

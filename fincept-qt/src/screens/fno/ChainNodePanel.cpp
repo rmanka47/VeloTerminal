@@ -6,6 +6,7 @@
 #include "screens/fno/FnoFormat.h"
 #include "screens/fno/OptionChainModel.h"
 #include "screens/fno/OptionChainTable.h"
+#include "screens/fno/UnusualWhalesFutures.h"
 #include "services/markets/MarketDataService.h"
 #include "services/options/OptionChainTypes.h"
 #include "services/quant_data/QuantDataClient.h"
@@ -248,13 +249,14 @@ ChainNodePanel::ChainNodePanel(OptionChainTable* table, bool sample, QWidget* pa
     controls->addWidget(market_);
     levels_ = new QCheckBox(tr("GEX levels"), body_);
     levels_->setObjectName(QStringLiteral("fnoNodeLevels"));
-    levels_->setToolTip(tr("Show the five listed strikes with the largest absolute net gamma exposure for the selected expiration."));
+    levels_->setToolTip(tr("Show the five listed strikes with the largest absolute net gamma exposure from open interest for the selected expiration."));
     levels_->setChecked(true);
     controls->addWidget(levels_);
     if (!sample_) {
-        fetch_ = new QPushButton(tr("Load Quant Data snapshot"), body_);
+        fetch_ = new QPushButton(tr("Load Unusual Whales GEX"), body_);
         fetch_->setObjectName(QStringLiteral("fnoNodeFetch"));
-        fetch_->setToolTip(tr("Use the API key saved in Options Flow to request gamma exposure for this session and expiration."));
+        fetch_->setProperty("fincept_agent_risk", QStringLiteral("spend"));
+        fetch_->setToolTip(tr("Use the Unusual Whales key saved in Options Flow to load open-interest gamma exposure for this session and expiration."));
         controls->addWidget(fetch_);
         client_ = new services::QuantDataClient(this);
         connect(fetch_, &QPushButton::clicked, this, &ChainNodePanel::fetch_levels);
@@ -276,6 +278,44 @@ ChainNodePanel::ChainNodePanel(OptionChainTable* table, bool sample, QWidget* pa
     controls->addStretch();
     body->addLayout(controls);
 
+    if (!sample_) {
+        contract_controls_ = new QWidget(body_);
+        auto* contract_row = new QHBoxLayout(contract_controls_);
+        contract_row->setContentsMargins(0, 0, 0, 0);
+        discover_ = new QPushButton(tr("Find CME contracts"), contract_controls_);
+        discover_->setObjectName(QStringLiteral("fnoUwContractsFetch"));
+        discover_->setProperty("fincept_agent_risk", QStringLiteral("spend"));
+        discover_->setToolTip(tr("Request outright CME contracts active over the last three CME sessions."));
+        contract_row->addWidget(discover_);
+        contracts_ = new QComboBox(contract_controls_);
+        contracts_->setObjectName(QStringLiteral("fnoUwContract"));
+        contracts_->setAccessibleName(tr("Dated CME futures contract"));
+        contracts_->setPlaceholderText(tr("Select a contract"));
+        contract_row->addWidget(contracts_);
+        load_candles_ = new QPushButton(tr("Load 5m candles"), contract_controls_);
+        load_candles_->setObjectName(QStringLiteral("fnoUwCandlesFetch"));
+        load_candles_->setProperty("fincept_agent_risk", QStringLiteral("spend"));
+        load_candles_->setToolTip(tr("Request five days of five-minute candles for this dated contract and show the selected equity session."));
+        contract_row->addWidget(load_candles_);
+        contract_row->addStretch();
+        body->addWidget(contract_controls_);
+        futures_client_ = new services::QuantDataClient(this);
+        connect(discover_, &QPushButton::clicked, this, [this] { request_contracts(true); });
+        connect(load_candles_, &QPushButton::clicked, this, [this] { request_contracts(false); });
+        connect(contracts_, &QComboBox::currentIndexChanged, this, [this] {
+            reset_contract_request();
+            future_bars_.clear();
+            refresh();
+        });
+        connect(futures_client_, &services::QuantDataClient::research_received, this, &ChainNodePanel::accept_futures);
+        connect(futures_client_, &services::QuantDataClient::request_failed, this, [this](const QString& reason) {
+            futures_request_ = FuturesRequest::None;
+            future_bars_.clear();
+            futures_message_ = reason;
+            refresh();
+        });
+    }
+
     info_ = new QLabel(body_);
     info_->setObjectName(QStringLiteral("fnoNodeChartContext"));
     info_->setTextFormat(Qt::PlainText);
@@ -286,6 +326,7 @@ ChainNodePanel::ChainNodePanel(OptionChainTable* table, bool sample, QWidget* pa
     body->addWidget(chart_, 1);
     exposure_info_ = new QLabel(body_);
     exposure_info_->setObjectName(QStringLiteral("fnoNodeExposureContext"));
+    exposure_info_->setToolTip(tr("Unusual Whales estimates dealer exposure from open interest. Individual strikes may have different calculation times. Its SPX, NDX, RUT and VIX index books include their corresponding weekly roots."));
     exposure_info_->setTextFormat(Qt::PlainText);
     exposure_info_->setWordWrap(true);
     body->addWidget(exposure_info_);
@@ -298,9 +339,10 @@ ChainNodePanel::ChainNodePanel(OptionChainTable* table, bool sample, QWidget* pa
                 bind_history();
             else {
                 stop_history();
+                reset_contract_request();
                 client_->cancel();
                 fetch_->setEnabled(!query_.ticker.isEmpty() && query_.session_date.isValid() && query_.expiration.isValid());
-                if (exposure_message_ == tr("Loading Quant Data snapshot…"))
+                if (exposure_message_ == tr("Loading Unusual Whales GEX…"))
                     exposure_message_.clear();
             }
             refresh();
@@ -308,8 +350,11 @@ ChainNodePanel::ChainNodePanel(OptionChainTable* table, bool sample, QWidget* pa
     }
     connect(levels_, &QCheckBox::toggled, this, [this] { refresh(); });
     connect(market_, &QComboBox::currentIndexChanged, this, [this] {
-        if (!sample_)
+        if (!sample_) {
+            reset_contract_request();
+            future_bars_.clear();
             bind_history();
+        }
         refresh();
     });
     refresh();
@@ -329,15 +374,21 @@ void ChainNodePanel::set_chain_context(const OptionChain& chain, bool retrieval_
         if (!retrieval_date && chain.timestamp_ms > 0)
             next.session_date = QDateTime::fromMSecsSinceEpoch(chain.timestamp_ms, market_zone).date();
     }
+    chain_time_ = usable && !retrieval_date && chain.timestamp_ms > 0
+                      ? QDateTime::fromMSecsSinceEpoch(chain.timestamp_ms, market_zone) : QDateTime{};
     if (next.ticker == query_.ticker && next.expiration == query_.expiration && next.session_date == query_.session_date &&
         source_ == chain.broker_id && retrieval_date_ == retrieval_date) {
-        if (!exposure_.strikes.isEmpty())
-            refresh(); // the displayed strikes may have changed during a same-contract refresh
+        refresh(); // The quote time or listed strikes may have changed on a same-contract refresh.
         return;
     }
     stop_history();
     if (client_)
         client_->cancel();
+    reset_contract_request();
+    if (contracts_) {
+        const QSignalBlocker block(contracts_);
+        contracts_->clear();
+    }
     query_ = next;
     source_ = chain.broker_id;
     retrieval_date_ = retrieval_date;
@@ -353,9 +404,14 @@ void ChainNodePanel::set_chain_context(const OptionChain& chain, bool retrieval_
         market_->clear();
         market_->addItem(next.ticker.isEmpty() ? tr("Underlying price") : tr("%1 price").arg(next.ticker));
         if (!future_.isEmpty()) {
-            market_->addItem(tr("%1 continuous futures · approximate basis").arg(future_.section(QLatin1Char('='), 0, 0)));
-            if (sample_)
+            const QString product = future_.section(QLatin1Char('='), 0, 0);
+            if (sample_) {
+                market_->addItem(tr("%1Z6 dated futures · fictional").arg(product));
                 market_->setCurrentIndex(1);
+            } else {
+                market_->addItem(tr("%1 continuous futures · Yahoo Finance").arg(product));
+                market_->addItem(tr("%1 dated contracts · Unusual Whales").arg(product));
+            }
         }
     }
     if (fetch_)
@@ -417,19 +473,89 @@ void ChainNodePanel::bind_history() {
     }
 }
 
+bool ChainNodePanel::dated_futures() const {
+    return !sample_ && !future_.isEmpty() && market_->currentIndex() == 2;
+}
+
+void ChainNodePanel::reset_contract_request() {
+    if (futures_client_)
+        futures_client_->cancel();
+    futures_request_ = FuturesRequest::None;
+    futures_message_.clear();
+}
+
+void ChainNodePanel::request_contracts(bool list) {
+    if (!dated_futures() || !isVisible() || !expand_->isChecked() || !query_.session_date.isValid())
+        return;
+    reset_contract_request();
+    future_bars_.clear();
+    if (list) {
+        const QSignalBlocker block(contracts_);
+        contracts_->clear();
+    }
+    const QString product = future_.section(QLatin1Char('='), 0, 0);
+    const QUrl url = list ? uwfutures::contracts_url(product) : uwfutures::candles_url(product, contracts_->currentData().toString());
+    if (url.isEmpty())
+        return;
+    const auto key = futures_client_->has_api_key();
+    if (!key.is_ok() || !key.value()) {
+        futures_message_ = key.is_err() ? tr("Could not read the Unusual Whales key from secure storage.")
+                                        : tr("Save an Unusual Whales key in Options Flow to request CME data.");
+        refresh();
+        return;
+    }
+    futures_request_ = list ? FuturesRequest::Contracts : FuturesRequest::Candles;
+    futures_message_ = list ? tr("Requesting active CME contracts…") : tr("Requesting five-minute CME candles…");
+    refresh();
+    futures_client_->fetch_research(url);
+}
+
+void ChainNodePanel::accept_futures(const QJsonObject& reply) {
+    const auto request = futures_request_;
+    futures_request_ = FuturesRequest::None;
+    if (request == FuturesRequest::None || !dated_futures())
+        return;
+    const QString product = future_.section(QLatin1Char('='), 0, 0);
+    futures_message_.clear();
+    if (request == FuturesRequest::Contracts) {
+        const QDate today = QDateTime::currentDateTimeUtc().toTimeZone(market_zone).date();
+        const auto rows = uwfutures::parse_contracts(reply, product, std::max(today, query_.session_date));
+        const QSignalBlocker block(contracts_);
+        contracts_->clear();
+        if (rows.is_err())
+            futures_message_ = QString::fromStdString(rows.error());
+        else {
+            for (const auto& row : rows.value())
+                contracts_->addItem(tr("%1 · expires %2").arg(row.symbol, row.expiry.toString(Qt::ISODate)), row.symbol);
+            if (rows.value().isEmpty())
+                futures_message_ = tr("No dated outright %1 contracts matched the active CME list.").arg(product);
+        }
+    } else {
+        auto bars = uwfutures::parse_candles(reply, query_.session_date);
+        if (bars.is_err())
+            futures_message_ = QString::fromStdString(bars.error());
+        else {
+            future_bars_ = std::move(bars.value());
+            if (future_bars_.isEmpty())
+                futures_message_ = tr("No contract candles matched this equity session in the last five days of data.");
+        }
+    }
+    refresh();
+}
+
 void ChainNodePanel::fetch_levels() {
     if (sample_ || query_.ticker.isEmpty() || !query_.expiration.isValid() || !query_.session_date.isValid())
         return;
     const auto key = client_->has_api_key();
     if (!key.is_ok() || !key.value()) {
         exposure_ = {};
-        exposure_message_ = key.is_err() ? tr("Could not read the Quant Data key from secure storage.")
-                                         : tr("Save a Quant Data API key in Options Flow to load the selected expiration.");
+        exposure_message_ = key.is_err() ? tr("Could not read the Unusual Whales key from secure storage.")
+                                         : tr("Save an Unusual Whales API key in Options Flow to load the selected expiration.");
         refresh();
         return;
     }
     exposure_ = {};
-    exposure_message_ = tr("Loading Quant Data snapshot…");
+    exposure_message_ = tr("Loading Unusual Whales GEX…");
     fetch_->setEnabled(false);
     refresh();
     client_->fetch_analytics(quantdata::AnalyticsKind::Nodes, query_);
@@ -443,10 +569,11 @@ void ChainNodePanel::showEvent(QShowEvent* event) {
 
 void ChainNodePanel::hideEvent(QHideEvent* event) {
     stop_history();
+    reset_contract_request();
     if (client_) {
         client_->cancel();
         fetch_->setEnabled(!query_.ticker.isEmpty() && query_.expiration.isValid() && query_.session_date.isValid());
-        if (exposure_message_ == tr("Loading Quant Data snapshot…"))
+        if (exposure_message_ == tr("Loading Unusual Whales GEX…"))
             exposure_message_.clear();
     }
     QWidget::hideEvent(event);
@@ -454,11 +581,22 @@ void ChainNodePanel::hideEvent(QHideEvent* event) {
 
 void ChainNodePanel::refresh() {
     const bool open = sample_ || expand_->isChecked();
-    const bool projected = !future_.isEmpty() && market_->currentIndex() == 1;
+    const bool projected = !future_.isEmpty() && market_->currentIndex() >= 1;
+    const bool dated = dated_futures();
+    if (contract_controls_) {
+        contract_controls_->setVisible(dated);
+        const bool can_load = dated && query_.session_date.isValid() && futures_request_ == FuturesRequest::None;
+        discover_->setEnabled(can_load);
+        load_candles_->setEnabled(can_load && contracts_->currentIndex() >= 0);
+    }
     qint64 cutoff = QDateTime::currentSecsSinceEpoch();
     if (exposure_.as_of.isValid())
         cutoff = sample_ ? exposure_.as_of.toSecsSinceEpoch() : std::min(cutoff, exposure_.as_of.toSecsSinceEpoch());
-    const auto pair = projected ? paired_close(cash_bars_, future_bars_, cutoff) : std::nullopt;
+    auto pair = projected ? paired_close(cash_bars_, future_bars_, cutoff) : std::nullopt;
+    // A unit error (raw exchange integer price, wrong multiplier) must never yield a projected strike.
+    const bool incompatible = pair && (pair->future > pair->cash * 2. || pair->future < pair->cash * .5);
+    if (incompatible)
+        pair.reset();
     const double basis = pair ? pair->future - pair->cash : 0.;
     const Levels ranked = rank_levels(exposure_, table_->chain_model()->chain());
     const bool show = open && levels_->isChecked() && !ranked.isEmpty();
@@ -473,15 +611,26 @@ void ChainNodePanel::refresh() {
     if (!query_.ticker.isEmpty() && query_.session_date.isValid()) {
         context << tr("%1 · Query session %2 · Expiry %3").arg(query_.ticker, query_.session_date.toString(Qt::ISODate),
                                                  query_.expiration.toString(Qt::ISODate));
-        context << (sample_ ? tr("Illustrative five-minute candles") : tr("Yahoo Finance five-minute candles"));
+        if (chain_time_.isValid())
+            context << tr("Chain quote %1").arg(chain_time_.toString(QStringLiteral("HH:mm 'ET'")));
+        if (sample_)
+            context << tr("Illustrative five-minute candles");
+        else if (dated)
+            context << tr("Unusual Whales CME 5m contract prices in index points · Advanced tier or futures add-on required · check last bar for freshness; cash reference from Yahoo Finance");
+        else
+            context << tr("Yahoo Finance five-minute candles · may be delayed");
         if (!bars.isEmpty())
             context << tr("Last bar %1").arg(ts(bars.last().timestamp));
         if (projected && pair) {
+            const auto label = dated ? contracts_->currentData().toString()
+                               : sample_ ? future_.section(QLatin1Char('='), 0, 0) + QStringLiteral("Z6") : future_;
             context << tr("Approximate basis %1 = %2 %3 − %4 %5 · latest paired closed bars starting %6")
-                           .arg(signed_value(basis), future_, price(pair->future), query_.ticker, price(pair->cash),
+                           .arg(signed_value(basis), label, price(pair->future), query_.ticker, price(pair->cash),
                                 ts(pair->time));
+        } else if (incompatible) {
+            context << tr("The cash and futures prices are on incompatible scales. Projection unavailable.");
         } else if (projected) {
-            context << tr("Projection unavailable until both instruments have a bar for the same time.");
+            context << tr("Projection requires closed cash and futures bars for the same five-minute interval.");
         }
     } else if (retrieval_date_) {
         context << tr("%1 · Expiry %2 · This chain reports its retrieval time only. Its trading session is unknown, so price and exposure cannot be matched.")
@@ -491,6 +640,8 @@ void ChainNodePanel::refresh() {
     }
     if (!price_error_.isEmpty())
         context << price_error_;
+    if (dated && !futures_message_.isEmpty())
+        context << futures_message_;
     info_->setText(context.join(QStringLiteral("   ·   ")));
 
     chart_->set_series(bars, show && (!projected || pair.has_value()) ? ranked : Levels{}, basis, projected);
@@ -501,11 +652,11 @@ void ChainNodePanel::refresh() {
         const auto at = exposure_.as_of;
         const QString stamp = at.isValid() ? at.toTimeZone(market_zone).toString(QStringLiteral("yyyy-MM-dd HH:mm 'ET'"))
                                            : tr("exact time unavailable");
-        const QString source = sample_ ? tr("Sample") : tr("Quant Data");
+        const QString source = sample_ ? tr("Fictional sample") : tr("Unusual Whales");
         exposure_info_->setText(
             ranked.isEmpty()
-                ? tr("%1 snapshot · %2 · No nonzero exposure matched this chain’s strikes.").arg(source, stamp)
-                : tr("%1 snapshot · %2 · Top %3 strikes by absolute net GEX, USD per 1% move. One snapshot across this chart.")
+                ? tr("%1 · Latest strike calculation %2 · No nonzero exposure matched this chain’s strikes.").arg(source, stamp)
+                : tr("%1 · Latest strike calculation %2 · Top %3 listed strikes by absolute net open-interest GEX, USD per 1% move. Levels use one set of strike calculations across the chart.")
                       .arg(source, stamp).arg(ranked.size()));
     } else if (!query_.session_date.isValid()) {
         exposure_info_->clear();
@@ -561,8 +712,8 @@ void ChainNodePanel::set_sample(const QString& symbol) {
         b.high = std::max(b.open, b.close) + fixture.spot * .00015;
         b.low = std::min(b.open, b.close) - fixture.spot * .00012;
         cash_bars_.append(b);
-        if (symbol == QLatin1String("SPX")) {
-            const double offset = 8.25 + .2 * std::sin((i - n) * .33);
+        if (!future_.isEmpty()) {
+            const double offset = (symbol == QLatin1String("NDX") ? 32.75 : 8.25) + .2 * std::sin((i - n) * .33);
             b.open += offset;
             b.high += offset;
             b.low += offset;
@@ -588,7 +739,7 @@ void ChainNodePanel::show_example(QWidget* parent) {
     auto* symbols = new QComboBox(dialog);
     symbols->setObjectName(QStringLiteral("fnoNodeExampleSymbol"));
     symbols->setAccessibleName(tr("Example underlying"));
-    symbols->addItems({QStringLiteral("SPX"), QStringLiteral("SPY")});
+    symbols->addItems({QStringLiteral("SPX"), QStringLiteral("SPY"), QStringLiteral("NDX"), QStringLiteral("QQQ")});
     top->addWidget(symbols);
     outer->addLayout(top);
     auto* table = new OptionChainTable(dialog);
