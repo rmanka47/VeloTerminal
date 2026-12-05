@@ -16,6 +16,9 @@
     <binary>VeloTerminal</binary>
   </provides>
   <releases>
+    <release version="5.0.0" date="2026-12-05">
+      <description><p>Research energy inventories, dated tanker activity and market responses in the new Energy Intelligence workspace.</p></description>
+    </release>
     <release version="4.9.0" date="2026-12-05">
       <description><p>Add Unusual Whales technical and options studies to price charts, and calculate futures indicators from the selected contract’s candles.</p></description>
     </release>

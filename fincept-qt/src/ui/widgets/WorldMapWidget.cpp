@@ -42,7 +42,7 @@ namespace {
 // was one flat colour with no coast, border or label in sight, which read as a
 // map that had not loaded — and a saved view could reopen there.
 constexpr double kWmwMaxZoom = 9.0;
-constexpr int kWmwClusterThreshold = 200; // interactive pins before clustering starts
+constexpr int kWmwClusterThreshold = 201; // default minimum number of interactive pins
 constexpr double kWmwClusterCellPx = 44.0;
 
 struct WmwBasemap {
@@ -340,6 +340,11 @@ void WorldMapWidget::fly_to(double lat, double lng, int zoom) {
     animate_to(w, z);
 }
 
+void WorldMapWidget::set_minimum_fit_padding(double degrees) {
+    if (std::isfinite(degrees) && degrees > 0)
+        setProperty("mapMinimumFitPadding", degrees);
+}
+
 void WorldMapWidget::fit_to_pins() {
     if (std::exchange(suppress_next_fit_, false))
         return;
@@ -376,8 +381,9 @@ void WorldMapWidget::do_fit_pins() {
         settle_timer_.start();
         return;
     }
-    const double lat_pad = std::max(lat_span * 0.1, 1.5);
-    const double lng_pad = std::max(lng_span * 0.1, 2.0);
+    const auto minimum = property("mapMinimumFitPadding");
+    const double lat_pad = std::max(lat_span * 0.1, minimum.isValid() ? minimum.toDouble() : 1.5);
+    const double lng_pad = std::max(lng_span * 0.1, minimum.isValid() ? minimum.toDouble() : 2.0);
     const QPointF tl = map::geo_to_world(std::min(85.0, max_lat + lat_pad), min_lng - lng_pad);
     const QPointF br = map::geo_to_world(std::max(-85.0, min_lat - lat_pad), max_lng + lng_pad);
     // geo_to_world does not wrap, so a box west of -180 keeps its true width.
@@ -486,6 +492,11 @@ void WorldMapWidget::rebuild_pin_world() {
     }
     clusters_.clear();
     clear_hover();
+}
+
+void WorldMapWidget::set_cluster_threshold(int minimum) {
+    setProperty("mapClusterThreshold", std::max(2, minimum));
+    update();
 }
 
 void WorldMapWidget::set_pins(const QVector<MapPin>& pins) {
@@ -1041,7 +1052,8 @@ void WorldMapWidget::draw_pins(QPainter& p) {
     int k0 = 0, k1 = 0;
     visible_copies(&k0, &k1);
     const QRectF view = QRectF(rect()).adjusted(-24, -24, 24, 24);
-    const bool clustering = clusterable_count_ > kWmwClusterThreshold;
+    const auto threshold = property("mapClusterThreshold");
+    const bool clustering = clusterable_count_ >= (threshold.isValid() ? threshold.toInt() : kWmwClusterThreshold);
     hit_zoom_ = std::clamp(static_cast<int>(std::floor(zoom_)), 0, 24);
 
     auto draw_pin = [&](int i) {

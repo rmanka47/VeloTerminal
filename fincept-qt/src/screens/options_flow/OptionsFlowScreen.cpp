@@ -391,6 +391,13 @@ void OptionsFlowScreen::open_indicator_chart(const QString& ticker) {
 }
 
 bool OptionsFlowScreen::open_section(const QString& section, const QString& focus) {
+    if (section == QStringLiteral("dataset_preview")) {
+        // Energy Intelligence uses its own operator-managed gateway. The catalog preview is credential-free.
+        source_->setCurrentIndex(0);
+        views_->setCurrentIndex(ExplorerView);
+        explorer_->select_operation(focus);
+        return true;
+    }
     if (section != QStringLiteral("indicators"))
         return false;
     open_indicator_chart(focus);

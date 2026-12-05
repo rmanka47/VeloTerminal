@@ -37,6 +37,19 @@
 
 namespace fincept::python {
 
+static QString energy_interpreter(const QString& script) {
+#ifdef Q_OS_WIN
+    if (script == QLatin1String("energy_intelligence/worker.py")) {
+        const auto path = QCoreApplication::applicationDirPath() + QStringLiteral("/energy-runtime/python.exe");
+        if (QFileInfo::exists(path))
+            return path;
+    }
+#else
+    Q_UNUSED(script)
+#endif
+    return {};
+}
+
 // ── yfinance_data.py CLI → daemon dispatch translation ───────────────────────
 // Returns true if the CLI args were recognised and routed to the persistent
 // PythonWorker daemon, avoiding the ~3s subprocess + yfinance/pandas import
@@ -700,6 +713,9 @@ QProcessEnvironment PythonRunner::build_python_env() const {
     // the managed venv's interpreter load that install's standard library — or
     // fail to start ("init_fs_encoding"). The managed runtime knows its own home.
     env.remove(QStringLiteral("PYTHONHOME"));
+    // Only the separately launched local market-data gateway owns these keys.
+    env.remove(QStringLiteral("VELO_ENERGY_UW_SERVER_TOKEN"));
+    env.remove(QStringLiteral("VELO_ENERGY_AV_SERVER_KEY"));
     env.insert("PYTHONIOENCODING", "utf-8");
     env.insert("PYTHONDONTWRITEBYTECODE", "1");
     env.insert("PYTHONUNBUFFERED", "1");
@@ -932,7 +948,7 @@ void PythonRunner::run_with_options(const QString& script, const QStringList& ar
         return;
     }
 
-    if (python_init_done_ && python_path_.isEmpty()) {
+    if (python_init_done_ && python_path_.isEmpty() && energy_interpreter(script).isEmpty()) {
         cb({false,
             {},
             PythonSetupManager::instance().is_running() ? pyrunner_setup_pending_message()
@@ -1036,7 +1052,8 @@ void PythonRunner::start_next() {
     while (active_count_ < max_concurrent_ && !queue_.isEmpty()) {
         auto req = queue_.dequeue();
 
-        if (python_path_.isEmpty()) {
+        const auto bundled = energy_interpreter(req.script);
+        if (python_path_.isEmpty() && bundled.isEmpty()) {
             // Python became unavailable — fail the request
             req.cb({false,
                     {},
@@ -1076,6 +1093,9 @@ void PythonRunner::start_next() {
             if (QFileInfo::exists(venv_py))
                 python_exe = venv_py;
         }
+
+        if (!bundled.isEmpty())
+            python_exe = bundled;
 
         auto* proc = new QProcess(this);
         QStringList full_args;

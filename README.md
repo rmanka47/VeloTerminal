@@ -10,7 +10,9 @@ On a 64-bit Intel or AMD Windows PC, download the installer, double-click it and
 
 [Windows installer and matching source](https://github.com/rmanka47/VeloTerminal/releases/latest)
 
-Version 4.9.0 adds **Options Flow → Indicator Charts → + Add indicator**. Choose a US stock or ETF, overlay a moving average or Bollinger Bands, and compare RSI, MACD and options flow beneath the price. The sample works offline. Open **Options Flow** for flow alerts, gamma by strike, net premium, a searchable data explorer and live streams. Open **F&O → Chain → Sample chart & chain** to try the ES and NQ overlays without a key. [Setup and examples](docs/USING_VELO.md#options-flow) · [Complete coverage](docs/UNUSUAL_WHALES.md)
+Version 5.0.0 adds **Navigate → Markets &amp; Data → Energy Intelligence**, a research workspace for physical petroleum markets, dated tanker activity, statistical event studies and local alerts. The bundled historical observations work offline. [Energy Intelligence guide](docs/ENERGY_INTELLIGENCE.md)
+
+Version 4.9.0 introduced **Options Flow → Indicator Charts → + Add indicator**. Choose a US stock or ETF, overlay a moving average or Bollinger Bands, and compare RSI, MACD and options flow beneath the price. The sample works offline. Open **Options Flow** for flow alerts, gamma by strike, net premium, a searchable data explorer and live streams. Open **F&O → Chain → Sample chart & chain** to try the ES and NQ overlays without a key. [Setup and examples](docs/USING_VELO.md#options-flow) · [Complete coverage](docs/UNUSUAL_WHALES.md)
 
 ## What you can do
 

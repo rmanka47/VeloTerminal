@@ -33,7 +33,7 @@ if(WIN32 AND CMAKE_HOST_WIN32)
     unset(_fincept_sdk_dirs)
 endif()
 
-project(VeloTerminal VERSION 4.9.0 LANGUAGES C CXX)
+project(VeloTerminal VERSION 5.0.0 LANGUAGES C CXX)
 
 # Strip C/C++ flags out of RC invocations — rc.exe only understands /D, /I, /fo.
 if(WIN32)
@@ -2220,6 +2220,10 @@ set(SCREEN_SOURCES
     src/screens/gov_data/GovDataAustraliaPanel.cpp
 
     # Derivatives Pricing
+    src/screens/energy_intelligence/EnergyIntelligenceScreen.cpp
+    src/screens/energy_intelligence/EnergyResearchDesk.cpp
+    src/screens/energy_intelligence/EnergyMaritime.cpp
+    src/screens/energy_intelligence/EnergyMarkets.cpp
     src/screens/options_flow/OptionsFlowScreen.cpp
     src/screens/options_flow/OptionsFlowChart.cpp
     src/screens/options_flow/UnusualWhalesExplorer.cpp
@@ -2937,6 +2941,10 @@ set_source_files_properties(
     src/screens/docs/DocsScreen_Pages_Intro.cpp
     src/screens/docs/DocsScreen_Pages_Trading.cpp
     src/screens/docs/DocsScreen_Pages_Data.cpp
+    src/screens/energy_intelligence/EnergyIntelligenceScreen.cpp
+    src/screens/energy_intelligence/EnergyResearchDesk.cpp
+    src/screens/energy_intelligence/EnergyMaritime.cpp
+    src/screens/energy_intelligence/EnergyMarkets.cpp
     src/screens/options_flow/OptionsFlowScreen.cpp
     src/screens/options_flow/OptionsFlowChart.cpp
     src/screens/options_flow/UnusualWhalesExplorer.cpp
@@ -4420,6 +4428,8 @@ endif()
 # always matches the project() VERSION declared at the top of this file.
 target_compile_definitions(VeloTerminal PRIVATE
     FINCEPT_VERSION_STRING="${CMAKE_PROJECT_VERSION}")
+
+include(cmake/energy_python.cmake)
 
 # ── Edition identity → code (see "Edition identity" above; EditionIdentity.h) ──
 target_compile_definitions(VeloTerminal PRIVATE

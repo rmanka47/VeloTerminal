@@ -19,6 +19,10 @@ Velo Terminal is a desktop workstation for researching investments, following ma
 | Equity Trading and Crypto Trading | Use a simulated account to practise entering orders. Live execution is also available for supported, connected broker or exchange accounts. |
 | Other research tools | Explore economic series, price derivatives, assemble repeatable tasks in the visual workflow editor, or export a research note from Report Builder as PDF or HTML. Optional AI chat and research tools use the model provider you select. |
 
+## Energy Intelligence
+
+Open **Navigate → Markets & Data → Energy Intelligence**. Choose **Oil Supply and Demand** to inspect a dated inventory release, or **Global Tanker Tracker** for a regional archive. **Historical Research** tests a selected time series against subsequent market prices. Sources and coverage appear in **Energy Overview**. [Energy Intelligence user and maintenance guide](ENERGY_INTELLIGENCE.md)
+
 ## Options Flow
 
 Open **Navigate → Trading & Portfolio → Options Flow**, or press **Ctrl+Shift+P** and search for **Unusual Whales**. Velo opens with fictional sample data. Start with SPY. Use the ticker, session and expiration controls available on the current tab.

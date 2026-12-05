@@ -1279,6 +1279,16 @@ fincept_add_test(tst_unusualwhales_chatdraft
     tst_unusualwhales_chatdraft.cpp
     "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesChatDraft.cpp")
 
+# The Energy worker uses only the Python standard library. Run its offline fixtures
+# and end-to-end SQLite checks alongside the native suites when Python is installed.
+find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME energy_intelligence_worker COMMAND "${Python3_EXECUTABLE}"
+        -B -m unittest discover -p "test_*.py")
+    set_tests_properties(energy_intelligence_worker PROPERTIES
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/scripts/energy_intelligence" TIMEOUT 120)
+endif()
+
 # One target that builds every suite and nothing of the app:
 #   cmake --build <build> --target fincept_unit_tests && ctest --test-dir <build>
 # (CI uses this, so a new suite is picked up without touching the workflow.)

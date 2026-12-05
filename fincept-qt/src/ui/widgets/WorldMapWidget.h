@@ -81,6 +81,10 @@ class WorldMapWidget : public QWidget {
     void set_pins(const QVector<MapPin>& pins);
     void add_pin(const MapPin& pin);
     void clear_pins();
+    /// Minimum number of interactive pins before zoom-dependent clustering is used.
+    void set_cluster_threshold(int minimum);
+    /// Set the geographic minimum padding for fitted regional surveys (degrees).
+    void set_minimum_fit_padding(double degrees);
     int pin_count() const { return pins_.size(); }
 
     /// Draw a connecting polyline through the ordered lat/lng points (a voyage

@@ -76,6 +76,7 @@ QString DockScreenRouter::title_for_id(const QString& id) {
         {"polymarket", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Prediction Markets")},
         {"relationship_map", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Relationship Map")},
         {"derivatives", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Derivatives")},
+        {"energy_intelligence", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Energy Intelligence")},
         {"options_flow", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Options Flow")},
         {"fno", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "F&O")},
         {"screener", QT_TRANSLATE_NOOP("fincept::DockScreenRouter", "Screener")},

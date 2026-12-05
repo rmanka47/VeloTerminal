@@ -12,6 +12,19 @@ backtesting providers.
 
 ---
 
+## Energy Intelligence on Windows x64
+
+The installer includes an isolated CPython runtime beside the application in
+`energy-runtime/`. The Energy Intelligence worker uses its standard library for
+SQLite, HTTPS and JSON. A fresh Windows installation can run the worker without
+installing Python or pip. The runtime's license ships in `energy-runtime/LICENSE.txt`.
+
+A Windows x64 source build downloads the official embeddable distribution and
+verifies its SHA-256. For an offline build, provide the same archive with
+`-DVELO_ENERGY_PYTHON_ARCHIVE=<absolute-path-to-zip>` during CMake configuration.
+The pinned version, URL and expected digest are in
+[`prepare_energy_python.cmake`](../fincept-qt/cmake/prepare_energy_python.cmake).
+
 ## Where Python fits
 
 The terminal is C++20/Qt. Python is used where a Python library does the job

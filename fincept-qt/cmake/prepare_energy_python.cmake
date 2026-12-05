@@ -1,0 +1,35 @@
+# The Python Software Foundation publishes the matching archive hash in its release metadata.
+# https://www.python.org/downloads/release/python-31410/
+cmake_minimum_required(VERSION 3.27)
+set(version "3.14.10")
+set(filename "python-${version}-embed-amd64.zip")
+set(expected_sha256 "90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159")
+file(MAKE_DIRECTORY "${ENERGY_PYTHON_DIR}")
+file(LOCK "${ENERGY_PYTHON_DIR}/prepare.lock" GUARD PROCESS TIMEOUT 180)
+
+if(ENERGY_PYTHON_ARCHIVE)
+    set(archive "${ENERGY_PYTHON_ARCHIVE}")
+else()
+    set(archive "${ENERGY_PYTHON_DIR}/${filename}")
+    if(NOT EXISTS "${archive}")
+        file(DOWNLOAD "https://www.python.org/ftp/python/${version}/${filename}"
+            "${archive}.download" TLS_VERIFY ON TIMEOUT 180
+            EXPECTED_HASH "SHA256=${expected_sha256}")
+        file(RENAME "${archive}.download" "${archive}")
+    endif()
+endif()
+file(SHA256 "${archive}" actual_sha256)
+if(NOT actual_sha256 STREQUAL expected_sha256)
+    message(FATAL_ERROR "Unexpected SHA-256 for ${archive}. Expected ${expected_sha256}.")
+endif()
+
+set(payload "${ENERGY_PYTHON_DIR}/payload")
+file(REMOVE_RECURSE "${payload}")
+file(MAKE_DIRECTORY "${payload}")
+file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${payload}")
+foreach(required IN ITEMS python.exe python314.zip python314._pth _sqlite3.pyd _ssl.pyd LICENSE.txt)
+    if(NOT EXISTS "${payload}/${required}")
+        message(FATAL_ERROR "The embedded interpreter is missing ${required}.")
+    endif()
+endforeach()
+file(WRITE "${ENERGY_PYTHON_DIR}/prepared" "${version} ${actual_sha256}\n")

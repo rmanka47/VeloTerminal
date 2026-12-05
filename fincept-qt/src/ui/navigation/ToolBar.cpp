@@ -759,6 +759,7 @@ QMenu* ToolBar::build_navigate_menu() {
     };
 
     auto* mkt = add_sub(tr("Markets & Data"));
+    nav(mkt, tr("Energy Intelligence"), "energy_intelligence");
     nav(mkt, tr("Economics"), "economics");
     nav(mkt, tr("GOVT Data"), "gov_data");
     nav(mkt, tr("DBnomics"), "dbnomics");
