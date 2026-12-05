@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPointer>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -49,9 +50,16 @@ EnergyIntelligenceScreen::EnergyIntelligenceScreen(QWidget* parent) : QWidget(pa
     desk_ = new EnergyResearchDesk(pages_);
     maritime_ = new EnergyMaritime(pages_);
     markets_ = new EnergyMarkets(pages_);
-    pages_->addWidget(desk_);
-    pages_->addWidget(maritime_);
-    pages_->addWidget(markets_);
+    // Each page has its own viewport. A dense filter row in an inactive
+    // workspace must never set the minimum width of every other workspace.
+    for (QWidget* page : {static_cast<QWidget*>(desk_), static_cast<QWidget*>(maritime_),
+                          static_cast<QWidget*>(markets_)}) {
+        auto* viewport = new QScrollArea(pages_);
+        viewport->setFrameShape(QFrame::NoFrame);
+        viewport->setWidgetResizable(true);
+        viewport->setWidget(page);
+        pages_->addWidget(viewport);
+    }
     layout->addWidget(pages_, 1);
     activity_ = new QLabel(this);
     activity_->setWordWrap(true);
@@ -84,13 +92,13 @@ void EnergyIntelligenceScreen::change_page() {
     auto s = sections_->currentData().toString();
     activity_->clear();
     if (s == "tankers" || s == "ports" || s == "shipping") {
-        pages_->setCurrentWidget(maritime_);
+        pages_->setCurrentIndex(1);
         maritime_->set_section(s);
     } else if (s == "markets" || s == "options") {
-        pages_->setCurrentWidget(markets_);
+        pages_->setCurrentIndex(2);
         markets_->set_section(s);
     } else {
-        pages_->setCurrentWidget(desk_);
+        pages_->setCurrentIndex(0);
         desk_->set_section(s);
     }
 }

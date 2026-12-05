@@ -3,6 +3,7 @@
 #include "core/events/EventBus.h"
 #include "ui/charts/CandleChart.h"
 #include "ui/charts/CandleData.h"
+#include "ui/widgets/FlowLayout.h"
 
 #include <QAbstractItemView>
 #include <QCheckBox>
@@ -29,6 +30,38 @@
 
 namespace fincept::screens {
 namespace {
+// Keep the action right-aligned on a single line. On a small panel it wraps with the other controls.
+class MarketToolRow final : public ui::FlowLayout {
+  public:
+    MarketToolRow() : ui::FlowLayout(nullptr, 6, 4) { set_compact_hint(true); }
+
+    void setGeometry(const QRect& rect) override {
+        ui::FlowLayout::setGeometry(rect);
+        if (count() < 2 || !parentWidget())
+            return;
+        auto* first = itemAt(0);
+        auto* last = itemAt(count() - 1);
+        auto pos = last->geometry();
+        if (first->geometry().top() == pos.top()) {
+            if (parentWidget()->layoutDirection() == Qt::RightToLeft)
+                pos.moveLeft(rect.left());
+            else
+                pos.moveRight(rect.right());
+            last->setGeometry(pos);
+        }
+    }
+};
+
+QWidget* field_group(QWidget* label, QWidget* control) {
+    auto* group = new QWidget;
+    auto* pair = new QHBoxLayout(group);
+    pair->setContentsMargins(0, 0, 0, 0);
+    pair->setSpacing(5);
+    pair->addWidget(label);
+    pair->addWidget(control);
+    return group;
+}
+
 QLabel* note(QWidget* parent) {
     auto* label = new QLabel(parent);
     label->setWordWrap(true);
@@ -72,19 +105,17 @@ EnergyMarkets::EnergyMarkets(QWidget* parent) : QWidget(parent) {
     root->addWidget(controls_, 1);
     auto* main = new QVBoxLayout(controls_);
     main->setContentsMargins(0, 0, 0, 0);
-    auto* tools = new QHBoxLayout;
+    auto* tools = new MarketToolRow;
     main->addLayout(tools);
-    tools->addWidget(new QLabel(tr("Watchlist symbol"), this));
     symbol_ = new QComboBox(this);
     symbol_->setMinimumContentsLength(8);
     symbol_->setObjectName("energyMarketSymbol");
     symbol_->setAccessibleName(tr("Watchlist symbol"));
-    tools->addWidget(symbol_);
+    tools->addWidget(field_group(new QLabel(tr("Watchlist symbol"), this), symbol_));
     auto* add = new QPushButton(tr("Add symbol…"), this);
     remove_ = new QPushButton(tr("Remove"), this);
     tools->addWidget(add);
     tools->addWidget(remove_);
-    tools->addStretch();
     equity_ = new QPushButton(tr("Open Equity Research"), this);
     equity_->setToolTip(tr("Open the selected symbol in Velo Equity Research using that workspace's data sources"));
     tools->addWidget(equity_);
@@ -108,8 +139,12 @@ EnergyMarkets::EnergyMarkets(QWidget* parent) : QWidget(parent) {
     prices_fetch_->setToolTip(tr("Request up to 100 unadjusted daily bars through the optional Alpha Vantage gateway"));
     connect(prices_fetch_, &QPushButton::clicked, this,
             [this] { request("market_fetch_prices", {{"symbol", symbol_->currentText()}}); });
-    titles->addWidget(prices_fetch_);
-    titles->addWidget(import_);
+    auto* price_actions = new QWidget(prices);
+    auto* actions = new ui::FlowLayout(price_actions, 6, 4);
+    actions->addWidget(prices_fetch_);
+    actions->addWidget(import_);
+    // The status can wrap while the two buttons share one line on wide panels.
+    titles->addWidget(price_actions);
     price_layout->addLayout(titles);
     auto* split = new QSplitter(Qt::Vertical, prices);
     candle_ = new ui::CandleChart(split);
@@ -133,25 +168,24 @@ EnergyMarkets::EnergyMarkets(QWidget* parent) : QWidget(parent) {
     selection->addWidget(new QLabel(tr("Dataset"), options));
     operation_ = new QComboBox(options);
     operation_->setObjectName("energyOptionsDataset");
+    operation_->setMinimumContentsLength(10);
+    operation_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     selection->addWidget(operation_, 1);
     preview_ = new QPushButton(tr("Preview schema"), options);
     selection->addWidget(preview_);
     layout->addLayout(selection);
-    auto* filters = new QHBoxLayout;
-    filters->addWidget(new QLabel(tr("Session"), options));
+    auto* filters = new MarketToolRow;
     auto today = QDateTime::currentDateTimeUtc().toTimeZone(QTimeZone("America/New_York")).date();
     session_ = new QDateEdit(today, options);
     session_->setMaximumDate(today);
     session_->setDisplayFormat("yyyy-MM-dd");
     session_->setCalendarPopup(true);
-    filters->addWidget(session_);
+    filters->addWidget(field_group(new QLabel(tr("Session"), options), session_));
     with_expiry_ = new QCheckBox(tr("Expiration"), options);
-    filters->addWidget(with_expiry_);
     expiry_ = new QDateEdit(today, options);
     expiry_->setDisplayFormat("yyyy-MM-dd");
     expiry_->setCalendarPopup(true);
-    filters->addWidget(expiry_);
-    filters->addStretch();
+    filters->addWidget(field_group(with_expiry_, expiry_));
     fetch_ = new QPushButton(tr("Load from gateway"), options);
     filters->addWidget(fetch_);
     layout->addLayout(filters);
