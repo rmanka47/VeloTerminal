@@ -2,6 +2,7 @@
 // an EquityChart (Qt Charts) fallback when Qt WebEngine is unavailable.
 #include "screens/equity_trading/EquityChartPanel.h"
 
+#include "core/events/EventBus.h"
 #include "screens/equity_trading/EquityChart.h"
 #include "ui/charts/KLineChartWidget.h"
 #include "ui/formatting/FormatWidgets.h"
@@ -64,6 +65,15 @@ EquityChartPanel::EquityChartPanel(QWidget* parent) : QWidget(parent) {
     root->setSpacing(0);
 
     header_ = new fincept::ui::PanelHeader(tr("Chart"), this);
+    provider_studies_ = new QPushButton(tr("Whale indicators…"), header_->controls());
+    provider_studies_->setObjectName("equityUwIndicatorCharts");
+    provider_studies_->setToolTip(tr("Open Unusual Whales Indicator Charts for the selected US stock or ETF"));
+    provider_studies_->setEnabled(false);
+    header_->add_control(provider_studies_);
+    connect(provider_studies_, &QPushButton::clicked, this, [this] {
+        EventBus::instance().publish("nav.switch_screen", {{"screen_id", "options_flow"}, {"section", "indicators"},
+                                                          {"focus", provider_ticker_}, {"exclusive", true}});
+    });
     root->addWidget(header_);
 
     kline_ = new fincept::ui::KLineChartWidget(this);
@@ -190,7 +200,9 @@ void EquityChartPanel::build_kline_ui() {
     root->addWidget(kline_, 1);
 }
 
-void EquityChartPanel::set_title(const QString& title) {
+void EquityChartPanel::set_title(const QString& title, const QString& provider_ticker) {
+    provider_ticker_ = provider_ticker;
+    provider_studies_->setEnabled(!provider_ticker_.isEmpty());
     if (header_)
         header_->set_title(title.isEmpty() ? tr("Chart") : tr("Chart \xC2\xB7 %1").arg(title));
 }

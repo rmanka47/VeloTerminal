@@ -1,5 +1,6 @@
 #pragma once
 
+#include "screens/common/ISectionLinked.h"
 #include "services/quant_data/QuantDataAnalytics.h"
 #include "services/quant_data/QuantDataFlow.h"
 
@@ -32,13 +33,16 @@ namespace fincept::screens {
 class OptionsFlowChart;
 class UnusualWhalesAccountPanel;
 class UnusualWhalesExplorer;
+class UnusualWhalesIndicatorChart;
 class UnusualWhalesStream;
 
-class OptionsFlowScreen : public QWidget {
+class OptionsFlowScreen : public QWidget, public ISectionLinked {
     Q_OBJECT
 
   public:
     explicit OptionsFlowScreen(QWidget* parent = nullptr);
+    void open_indicator_chart(const QString& ticker = {});
+    bool open_section(const QString& section, const QString& focus = {}) override;
 
   protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -79,6 +83,7 @@ class OptionsFlowScreen : public QWidget {
     QStackedWidget* contents_ = nullptr;
     OptionsFlowChart* chart_ = nullptr;
     UnusualWhalesAccountPanel* account_ = nullptr;
+    UnusualWhalesIndicatorChart* indicators_ = nullptr;
     UnusualWhalesExplorer* explorer_ = nullptr;
     UnusualWhalesStream* stream_ = nullptr;
     QCheckBox* exact_expiry_ = nullptr;

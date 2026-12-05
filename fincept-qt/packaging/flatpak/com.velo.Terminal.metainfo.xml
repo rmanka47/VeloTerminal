@@ -26,6 +26,9 @@
   </provides>
 
   <releases>
+    <release version="4.9.0" date="2026-12-05">
+      <description><p>Add Unusual Whales technical and options studies to price charts, and calculate futures indicators from the selected contract’s candles.</p></description>
+    </release>
     <release version="4.8.0" date="2026-12-05">
       <description><p>Connect Unusual Whales for options alerts, gamma, net premium, market research, live streams and dated CME futures charts.</p></description>
     </release>

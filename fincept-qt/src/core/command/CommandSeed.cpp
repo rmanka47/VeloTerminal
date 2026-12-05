@@ -358,6 +358,7 @@ const SectionRow kSections[] = {
     {"surface_analytics", "commodities", QT_TRANSLATE_NOOP("CommandSeed", "Commodity surfaces"), "futures curve"},
     {"surface_analytics", "risk", QT_TRANSLATE_NOOP("CommandSeed", "Risk surfaces"), "correlation, pca"},
     {"surface_analytics", "macro", QT_TRANSLATE_NOOP("CommandSeed", "Macro surfaces"), "macro"},
+    {"options_flow", "indicators", QT_TRANSLATE_NOOP("CommandSeed", "Unusual Whales Indicator Charts"), "add indicator, chart studies, market tide, GEX, RSI, MACD"},
     // F&O tabs (FnoScreen::SubTab)
     {"fno", "chain", QT_TRANSLATE_NOOP("CommandSeed", "F&O option chain"), "chain"},
     {"fno", "builder", QT_TRANSLATE_NOOP("CommandSeed", "F&O strategy builder"), "payoff"},

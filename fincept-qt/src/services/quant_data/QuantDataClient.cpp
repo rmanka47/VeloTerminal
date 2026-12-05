@@ -105,6 +105,7 @@ Result<void> QuantDataClient::remove_api_key() {
 }
 
 void QuantDataClient::cancel() {
+    last_http_status_ = 0;
     auto* reply = active_.data();
     if (!reply)
         return;
@@ -230,6 +231,7 @@ void QuantDataClient::submit_account(const uwaccount::Request& request, const QB
 void QuantDataClient::send_json(const QUrl& endpoint, std::function<void(const QJsonObject&, qsizetype)> receive,
                                 ReplyShape shape, const QByteArray& method, const QJsonObject& payload,
                                 const QByteArray& expected_stamp) {
+    last_http_status_ = 0;
     // Validate the exact HTTPS origin before accessing a stored token. The catalog
     // controls the operation; a redirect can never forward its Authorization header.
     const QString path = endpoint.path(QUrl::FullyDecoded);
@@ -299,6 +301,7 @@ void QuantDataClient::send_json(const QUrl& endpoint, std::function<void(const Q
             return;
         active_.clear();
         reply->deleteLater();
+        last_http_status_ = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString error = response_error(reply);
         if (!error.isEmpty()) {
             emit request_failed(error);

@@ -4,6 +4,7 @@
 #include "datahub/DataHubMetaTypes.h"
 #include "screens/fno/FnoChainState.h"
 #include "screens/fno/FnoFormat.h"
+#include "screens/fno/FnoStudyChart.h"
 #include "screens/fno/OptionChainModel.h"
 #include "screens/fno/OptionChainTable.h"
 #include "screens/fno/UnusualWhalesFutures.h"
@@ -18,7 +19,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
-#include <QPainter>
 #include <QPushButton>
 #include <QSet>
 #include <QSignalBlocker>
@@ -27,7 +27,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace fincept::screens::fno {
 using services::HistoryPoint;
@@ -39,11 +38,6 @@ const QString sample_source = QStringLiteral("example_us");
 using Levels = QMap<qint64, double>;
 
 QString price(double value) { return QLocale().toString(value, 'f', 2); }
-QString level_price(double value) {
-    // Preserve fractional option strikes, including the OCC thousandth, in chart labels and tooltips.
-    const double thousandths = std::round(value * 1000.);
-    return QLocale().toString(value, 'f', std::abs(thousandths - std::round(value * 100.) * 10.) > .5 ? 3 : 2);
-}
 QString signed_value(double value) {
     return (value > 0 ? QStringLiteral("+") : QString()) + price(value);
 }
@@ -113,113 +107,6 @@ std::optional<PairedClose> paired_close(const QVector<HistoryPoint>& index, cons
 }
 } // namespace
 
-class StrikePriceChart final : public QWidget {
-  public:
-    explicit StrikePriceChart(QWidget* parent) : QWidget(parent) {
-        setObjectName(QStringLiteral("fnoNodeCandles"));
-        setAccessibleName(tr("Underlying price candles and option strike levels"));
-        setMinimumHeight(163);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    }
-
-    void set_series(const QVector<HistoryPoint>& bars, const Levels& levels, double basis, bool projected) {
-        bars_ = bars;
-        levels_ = levels;
-        basis_ = basis;
-        projected_ = projected;
-        QStringList summary;
-        for (auto i = levels.cbegin(); i != levels.cend(); ++i) {
-            const double strike = i.key() / 1000.0;
-            summary << tr("Strike %1, chart level %2, net GEX %3 USD per 1% move")
-                           .arg(level_price(strike), level_price(strike + basis), signed_value(i.value()));
-        }
-        setAccessibleDescription(tr("%1 five-minute candles. %2").arg(bars.size()).arg(summary.join(QStringLiteral(". "))));
-        setToolTip(summary.join(QLatin1Char('\n')));
-        update();
-    }
-
-  protected:
-    void paintEvent(QPaintEvent*) override {
-        using namespace ui;
-        QPainter p(this);
-        p.fillRect(rect(), QColor(colors::BG_SURFACE()));
-        p.setFont(fonts::font());
-        const QFontMetrics fm(p.font());
-        if (bars_.isEmpty()) {
-            p.setPen(QColor(colors::TEXT_SECONDARY()));
-            p.drawText(rect(), Qt::AlignCenter, tr("No five-minute prices for this session"));
-            return;
-        }
-        const int axis = fm.horizontalAdvance(price(bars_.last().close)) + 15;
-        const int legend = levels_.isEmpty() ? 12 : fm.horizontalAdvance(projected_ ? QStringLiteral("K 12,345.00 → 12,345.00")
-                                                                                   : QStringLiteral("K 12,345.00")) + 14;
-        const QRectF plot(axis, 12, width() - axis - legend, height() - fm.height() - 28);
-        if (plot.width() < 30 || plot.height() < 25)
-            return;
-        double low = std::numeric_limits<double>::max(), high = 0;
-        for (const auto& b : bars_) {
-            low = std::min(low, b.low);
-            high = std::max(high, b.high);
-        }
-        for (auto i = levels_.cbegin(); i != levels_.cend(); ++i) {
-            const double level = i.key() / 1000.0 + basis_;
-            low = std::min(low, level);
-            high = std::max(high, level);
-        }
-        const double pad = std::max((high - low) * .08, std::max(.01, high * .00003));
-        high += pad;
-        low -= pad;
-        const auto y = [&](double v) { return plot.bottom() - (v - low) * plot.height() / (high - low); };
-        for (int i = 0; i <= 4; ++i) {
-            const double v = low + (high - low) * i / 4.0;
-            p.setPen(QColor(colors::BORDER_DIM()));
-            p.drawLine(QPointF(plot.left(), y(v)), QPointF(plot.right(), y(v)));
-            p.setPen(QColor(colors::TEXT_SECONDARY()));
-            p.drawText(QRectF(0, y(v) - fm.height() / 2., axis - 6, fm.height()), Qt::AlignRight | Qt::AlignVCenter, price(v));
-        }
-        const qint64 first = bars_.first().timestamp, last = bars_.last().timestamp;
-        const auto x = [&](qint64 t) { return plot.left() + (double(t - first) + 150) * plot.width() / (last - first + 300); };
-        const double w = std::clamp(190 * plot.width() / (last - first + 300), 1., 10.);
-        for (const auto& b : bars_) {
-            const auto c = QColor(b.close >= b.open ? colors::POSITIVE() : colors::NEGATIVE());
-            p.setPen(c);
-            p.drawLine(QPointF(x(b.timestamp), y(b.high)), QPointF(x(b.timestamp), y(b.low)));
-            p.fillRect(QRectF(x(b.timestamp) - w / 2, y(std::max(b.open, b.close)), w,
-                              std::max(1., std::abs(y(b.open) - y(b.close)))), c);
-        }
-        // Pack labels separately from their true strike coordinates so tightly clustered nodes remain legible.
-        double next_label = plot.top();
-        int remaining = levels_.size();
-        for (auto i = levels_.cend(); i != levels_.cbegin(); --remaining) {
-            --i;
-            const double strike = i.key() / 1000.0, target = strike + basis_;
-            const QColor c(i.value() > 0 ? colors::POSITIVE() : colors::NEGATIVE());
-            p.setPen(QPen(c, 1, Qt::DashLine));
-            p.drawLine(QPointF(plot.left(), y(target)), QPointF(plot.right(), y(target)));
-            p.setPen(c);
-            const double label = std::clamp(y(target) - fm.height() / 2., next_label,
-                                            std::max(next_label, plot.bottom() - remaining * fm.height()));
-            p.drawLine(QPointF(plot.right(), y(target)), QPointF(plot.right() + 5, label + fm.height() / 2.));
-            const QString name = projected_ ? tr("K %1 → %2").arg(level_price(strike), level_price(target))
-                                            : tr("K %1").arg(level_price(strike));
-            p.drawText(QRectF(plot.right() + 7, label, legend - 7, fm.height()), Qt::AlignVCenter, name);
-            next_label = label + fm.height();
-        }
-        p.setPen(QColor(colors::TEXT_SECONDARY()));
-        const auto first_label = local_time(first).toString(QStringLiteral("HH:mm 'ET'"));
-        const auto last_label = local_time(last).toString(QStringLiteral("HH:mm 'ET'"));
-        const QRectF times(plot.left(), plot.bottom() + 4, plot.width(), fm.height());
-        p.drawText(times, Qt::AlignLeft | Qt::AlignVCenter, first_label);
-        p.drawText(times, Qt::AlignRight | Qt::AlignVCenter, last_label);
-    }
-
-  private:
-    QVector<HistoryPoint> bars_;
-    Levels levels_;
-    double basis_ = 0;
-    bool projected_ = false;
-};
-
 ChainNodePanel::ChainNodePanel(OptionChainTable* table, bool sample, QWidget* parent)
     : QWidget(parent), table_(table), sample_(sample) {
     auto* layout = new QVBoxLayout(this);
@@ -252,6 +139,10 @@ ChainNodePanel::ChainNodePanel(OptionChainTable* table, bool sample, QWidget* pa
     levels_->setToolTip(tr("Show the five listed strikes with the largest absolute net gamma exposure from open interest for the selected expiration."));
     levels_->setChecked(true);
     controls->addWidget(levels_);
+    auto* studies = new QPushButton(tr("Add indicator…"), body_);
+    studies->setObjectName(QStringLiteral("fnoAddIndicator"));
+    studies->setToolTip(tr("Add price overlays or oscillator panes using this instrument’s five-minute candles."));
+    controls->addWidget(studies);
     if (!sample_) {
         fetch_ = new QPushButton(tr("Load Unusual Whales GEX"), body_);
         fetch_->setObjectName(QStringLiteral("fnoNodeFetch"));
@@ -321,8 +212,8 @@ ChainNodePanel::ChainNodePanel(OptionChainTable* table, bool sample, QWidget* pa
     info_->setTextFormat(Qt::PlainText);
     info_->setWordWrap(true);
     body->addWidget(info_);
-    chart_ = new StrikePriceChart(body_);
-    chart_->setMaximumHeight(sample_ ? 320 : 215);
+    chart_ = new FnoStudyChart(sample_, body_);
+    connect(studies, &QPushButton::clicked, chart_, &FnoStudyChart::edit_indicators);
     body->addWidget(chart_, 1);
     exposure_info_ = new QLabel(body_);
     exposure_info_->setObjectName(QStringLiteral("fnoNodeExposureContext"));

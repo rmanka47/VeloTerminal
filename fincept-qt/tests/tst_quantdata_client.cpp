@@ -80,11 +80,13 @@ class TestQuantDataClient : public QObject {
         QVERIFY(!network.body.contains(fakeKey));
         network.reply->complete(401, "{\"message\":\"echoed-" + fakeKey + "\"}");
         QTRY_COMPARE(failure.size(), 1);
+        QCOMPARE(client.last_http_status(), 401);
         const auto message = failure.first().at(0).toString();
         QVERIFY(!message.isEmpty() && !message.contains(QString::fromLatin1(fakeKey)));
         QCOMPARE(success.size(), 0);
 
         client.fetch(query);
+        QCOMPARE(client.last_http_status(), 0);
         network.reply->complete(302, "redirected");
         QTRY_COMPARE(failure.size(), 2);
         QCOMPARE(network.calls, 2);

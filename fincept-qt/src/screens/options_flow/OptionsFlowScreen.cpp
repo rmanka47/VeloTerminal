@@ -3,6 +3,7 @@
 #include "screens/options_flow/OptionsFlowChart.h"
 #include "screens/options_flow/UnusualWhalesAccountPanel.h"
 #include "screens/options_flow/UnusualWhalesExplorer.h"
+#include "screens/options_flow/UnusualWhalesIndicatorChart.h"
 #include "screens/options_flow/UnusualWhalesStream.h"
 #include "services/quant_data/QuantDataClient.h"
 #include "ui/theme/Theme.h"
@@ -35,7 +36,7 @@
 namespace fincept::screens {
 namespace {
 
-enum FlowView { AlertsView, GammaView, PremiumView, ExplorerView, StreamView, AccountView };
+enum FlowView { AlertsView, GammaView, PremiumView, ExplorerView, StreamView, AccountView, IndicatorView };
 
 QString flow_text(const QString& value) {
     return value.isEmpty() ? QStringLiteral("—") : value;
@@ -153,6 +154,8 @@ void OptionsFlowScreen::build_ui() {
     views_->setTabToolTip(
         AccountView,
         tr("Manage Unusual Whales watchlists and custom alerts. Browse existing account data in Data Explorer."));
+    views_->addTab(tr("Indicator Charts"));
+    views_->setTabToolTip(IndicatorView, tr("Add Unusual Whales studies and technical indicators to a price chart."));
     root->addWidget(views_);
 
     auto* actions = new QHBoxLayout;
@@ -267,6 +270,8 @@ void OptionsFlowScreen::build_ui() {
     contents_->addWidget(stream_);
     account_ = new UnusualWhalesAccountPanel(contents_);
     contents_->addWidget(account_);
+    indicators_ = new UnusualWhalesIndicatorChart(contents_);
+    contents_->addWidget(indicators_);
     connect(account_, &UnusualWhalesAccountPanel::inspect_dataset, this, [this](const QString& path) {
         views_->setCurrentIndex(ExplorerView);
         explorer_->select_operation(path);
@@ -306,6 +311,7 @@ void OptionsFlowScreen::hideEvent(QHideEvent* event) {
     explorer_->cancel();
     stream_->stop();
     account_->cancel();
+    indicators_->cancel();
     QWidget::hideEvent(event);
 }
 
@@ -356,7 +362,10 @@ void OptionsFlowScreen::switch_view() {
     explorer_->cancel();
     stream_->stop();
     account_->cancel();
-    if (views_->currentIndex() == AccountView)
+    indicators_->cancel();
+    if (views_->currentIndex() == IndicatorView)
+        contents_->setCurrentWidget(indicators_);
+    else if (views_->currentIndex() == AccountView)
         contents_->setCurrentWidget(account_);
     else if (views_->currentIndex() == StreamView)
         contents_->setCurrentWidget(stream_);
@@ -373,6 +382,19 @@ void OptionsFlowScreen::switch_view() {
     timestamps_->setVisible(!standalone);
     arrange_filters(narrow_);
     reset_view();
+}
+
+void OptionsFlowScreen::open_indicator_chart(const QString& ticker) {
+    if (!ticker.trimmed().isEmpty())
+        indicators_->set_ticker(ticker);
+    views_->setCurrentIndex(IndicatorView);
+}
+
+bool OptionsFlowScreen::open_section(const QString& section, const QString& focus) {
+    if (section != QStringLiteral("indicators"))
+        return false;
+    open_indicator_chart(focus);
+    return true;
 }
 
 bool OptionsFlowScreen::live() const {
@@ -405,6 +427,7 @@ void OptionsFlowScreen::reset_view() {
     explorer_->set_source(live(), has_key_);
     stream_->set_source(live(), has_key_);
     account_->set_source(live());
+    indicators_->set_source(live(), has_key_);
     if (views_->currentIndex() >= ExplorerView) {
         if (stored.is_err()) {
             status_->setText(QString::fromStdString(stored.error()));
@@ -629,6 +652,7 @@ void OptionsFlowScreen::manage_key() {
     explorer_->cancel();
     stream_->stop();
     account_->cancel();
+    indicators_->cancel();
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Unusual Whales API token"));
     auto* layout = new QVBoxLayout(&dialog);
@@ -681,6 +705,7 @@ void OptionsFlowScreen::manage_key() {
         explorer_->set_source(false, false);
         stream_->set_source(false, false);
         account_->set_source(false);
+        indicators_->set_source(false, false);
         reset_view();
     }
 }

@@ -33,7 +33,7 @@ if(WIN32 AND CMAKE_HOST_WIN32)
     unset(_fincept_sdk_dirs)
 endif()
 
-project(VeloTerminal VERSION 4.8.0 LANGUAGES C CXX)
+project(VeloTerminal VERSION 4.9.0 LANGUAGES C CXX)
 
 # Strip C/C++ flags out of RC invocations — rc.exe only understands /D, /I, /fo.
 if(WIN32)
@@ -2224,6 +2224,9 @@ set(SCREEN_SOURCES
     src/screens/options_flow/OptionsFlowChart.cpp
     src/screens/options_flow/UnusualWhalesExplorer.cpp
     src/screens/options_flow/UnusualWhalesStream.cpp
+    src/screens/options_flow/UnusualWhalesIndicatorChart.cpp
+    src/services/unusual_whales/ChartIndicatorData.cpp
+    src/services/unusual_whales/ChartOptionsStudies.cpp
     src/services/unusual_whales/UnusualWhalesExplorerData.cpp
     src/services/unusual_whales/UnusualWhalesChatDraft.cpp
     src/services/unusual_whales/FullTapeDownload.cpp
@@ -2251,6 +2254,7 @@ set(SCREEN_SOURCES
     src/screens/fno/ChainSubTab.cpp
     src/screens/fno/ChainNodePanel.cpp
     src/screens/fno/UnusualWhalesFutures.cpp
+    src/screens/fno/FnoStudyChart.cpp
     src/screens/fno/BuilderSubTab.cpp
     src/screens/fno/BuilderAnalyticsRibbon.cpp
     src/screens/fno/TemplatePickerPanel.cpp
@@ -2937,6 +2941,9 @@ set_source_files_properties(
     src/screens/options_flow/OptionsFlowChart.cpp
     src/screens/options_flow/UnusualWhalesExplorer.cpp
     src/screens/options_flow/UnusualWhalesStream.cpp
+    src/screens/options_flow/UnusualWhalesIndicatorChart.cpp
+    src/services/unusual_whales/ChartIndicatorData.cpp
+    src/services/unusual_whales/ChartOptionsStudies.cpp
     src/services/unusual_whales/UnusualWhalesExplorerData.cpp
     src/services/unusual_whales/UnusualWhalesChatDraft.cpp
     src/services/unusual_whales/FullTapeDownload.cpp
@@ -2960,6 +2967,7 @@ set_source_files_properties(
     src/screens/fno/ChainSubTab.cpp
     src/screens/fno/ChainNodePanel.cpp
     src/screens/fno/UnusualWhalesFutures.cpp
+    src/screens/fno/FnoStudyChart.cpp
     src/screens/fno/BuilderSubTab.cpp
     src/screens/fno/BuilderAnalyticsRibbon.cpp
     src/screens/fno/TemplatePickerPanel.cpp

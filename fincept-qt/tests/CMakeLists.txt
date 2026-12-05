@@ -1254,6 +1254,27 @@ fincept_add_test(tst_unusual_whales_accounts
     "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesAccountActions.cpp")
 
 fincept_add_test(tst_unusual_whales_stream tst_unusual_whales_stream.cpp)
+
+fincept_add_test(tst_fno_study_chart
+    tst_fno_study_chart.cpp
+    "${PROJECT_SOURCE_DIR}/src/screens/fno/FnoStudyChart.cpp"
+    "${PROJECT_SOURCE_DIR}/src/services/equity/EquityTechnicalMath.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/theme/ThemeManager.h"
+    "${PROJECT_SOURCE_DIR}/src/ui/theme/ThemeManager.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/theme/ThemePalettes.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/theme/ThemeRestyle.cpp"
+    "${PROJECT_SOURCE_DIR}/src/core/logging/Logger.cpp")
+target_link_libraries(tst_fno_study_chart PRIVATE Qt6::Widgets)
+target_include_directories(tst_fno_study_chart BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/stubs")
+set_tests_properties(tst_fno_study_chart PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+fincept_add_test(tst_uw_chartindicators
+    tst_uw_chartindicators.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/ChartIndicatorData.cpp")
+fincept_add_test(tst_uw_optionstudies
+    tst_uw_optionstudies.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/ChartOptionsStudies.cpp"
+    "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataAnalytics.cpp")
 fincept_add_test(tst_unusualwhales_chatdraft
     tst_unusualwhales_chatdraft.cpp
     "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesChatDraft.cpp")

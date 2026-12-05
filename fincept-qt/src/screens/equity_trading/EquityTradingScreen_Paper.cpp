@@ -720,7 +720,10 @@ void EquityTradingScreen::apply_selected_instrument_ui() {
     if (!ccy.isEmpty())
         parts << ccy;
     set_instrument_line(parts.join(QStringLiteral(" \xC2\xB7 ")), venue);
-    chart_->set_title(display_of(selected_symbol_)); // panel header: what the chart shows
+    const bool us_equity = inst.country == QStringLiteral("US") &&
+                           (inst.asset_class == ci::AssetClass::Equity || inst.asset_class == ci::AssetClass::Etf ||
+                            inst.asset_class == ci::AssetClass::Unknown);
+    chart_->set_title(display_of(selected_symbol_), us_equity ? inst.symbol : QString{});
 
     const bool public_prices = public_mode_ || canonical_mode();
     ticker_bar_->set_price_format(public_prices ? ccy : QString(), public_prices ? detail.price_digits : -1);

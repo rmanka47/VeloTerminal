@@ -1,6 +1,6 @@
-# Unusual Whales in Velo Terminal 4.8.0
+# Unusual Whales in Velo Terminal 4.9.0
 
-Open **Options Flow** for alerts, gamma, net premium, Data Explorer, Live Stream and Account Tools. Open **F&O → Chain** to compare index option strikes with a futures chart. Choose **Sample data** to try the terminal before subscribing. [Setup and navigation](USING_VELO.md#options-flow)
+Open **Options Flow** for alerts, gamma, net premium, Indicator Charts, Data Explorer, Live Stream and Account Tools. Open **F&O → Chain** to compare index option strikes with a futures chart. Choose **Sample data** to try the terminal before subscribing. [Setup and navigation](USING_VELO.md#options-flow)
 
 ## A first session for an options and futures trader
 
@@ -9,6 +9,14 @@ Open **Options Flow** for alerts, gamma, net premium, Data Explorer, Live Stream
 3. **Follow the futures contract you trade.** For ES open a dated SPX option chain. For NQ use NDX. Choose the Unusual Whales dated-contract source, find the contract and load its five-minute candles. The overlay uses matched, closed cash-index and futures bars to estimate where index-option strikes land on the selected future. A separate choice shows a Yahoo continuous future. Data Explorer can look up other supported CME products, including their statistics, trades and display factors.
 4. **Check the context.** Search for an earnings date, implied volatility, a shift in open interest, a dark-pool print or Market Tide. Select a public result and use **Ask about row…** to prepare an editable draft in Velo AI Chat. The draft includes up to 24 documented fields. Sending it uses the model provider you chose. Private account results are excluded.
 5. **Track a signal.** Live Stream supports one user-selected channel at a time. Ticker-scoped feeds are easier to follow during the session. Account Tools can manage your Unusual Whales watchlists or create a custom alert when you explicitly confirm an account edit.
+
+## Add studies to a chart
+
+In **Options Flow → Indicator Charts**, start with SPY, pick an intraday interval and choose **+ Add indicator**. Search for **Bollinger Bands** to draw a band around price, **RSI** to add a momentum pane, or **Cumulative net options premium** to compare SPY call and put premium. **Market Tide** shows activity across the US options market. GEX call walls, put walls and flip levels describe a session snapshot. The chart labels the scope so you can tell which numbers belong to your ticker. From **Equity Trading**, choose **Whale indicators…** on a US stock or ETF chart to open its symbol in this workspace.
+
+Unusual Whales lists 53 stock technical indicators on its **$150/month API Basic** plan. Velo exposes the published functions, including studies with multiple outputs such as MACD and Bollinger Bands. An indicator’s period is measured in bars of the selected interval. Velo can also chart GEX levels, underlying net options premium, Market Tide, ETF Holdings Tide, 0DTE and weekly market premium, directional delta and vega flows, and NOPE (Net Options Pricing Effect). Intraday options activity needs an intraday chart. Start in sample mode, then switch to Unusual Whales and request data explicitly with your entitled token. [API Basic coverage](https://unusualwhales.com/api_lander#api-basic) · [Stock technical indicator documentation](https://api.unusualwhales.com/docs/api/stock/technical-indicator)
+
+In **F&O → Chain**, use the chart’s **Add indicator…** control to apply SMA, EMA, WMA, HMA, Bollinger Bands, RSI, stochastic or MACD to the contract or ETF candles on screen. The calculation runs locally. Unusual Whales CME candles require separate access. [CME futures API](https://api.unusualwhales.com/docs)
 
 ## Access and data provenance
 

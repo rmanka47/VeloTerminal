@@ -40,6 +40,8 @@ class QuantDataClient : public QObject {
     void fetch_analytics(quantdata::AnalyticsKind kind, const quantdata::AnalyticsQuery& query);
     /// GET a URL built by the read-only research or futures catalog.
     void fetch_research(const QUrl& url);
+    /// HTTP status of the current response, or zero for a local/transport failure.
+    int last_http_status() const { return last_http_status_; }
     /// An opaque handle binding a single UI review to the active credential and storage generation.
     Result<QByteArray> account_credential_stamp() const;
     void submit_account(const uwaccount::Request& request, const QByteArray& expected_stamp);
@@ -62,6 +64,7 @@ class QuantDataClient : public QObject {
 
     QNetworkAccessManager* network_;
     QPointer<QNetworkReply> active_;
+    int last_http_status_ = 0;
 };
 
 } // namespace fincept::services

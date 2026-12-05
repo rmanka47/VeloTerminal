@@ -49,7 +49,7 @@ class EquityChartPanel : public QWidget {
     QString current_timeframe() const;
 
     // Panel header title ("RELIANCE · NSE"): what the chart shows.
-    void set_title(const QString& title);
+    void set_title(const QString& title, const QString& provider_ticker = {});
 
     // ── Chart status overlay ─────────────────────────────────────────────────
     // An empty chart never sits as a bare grid (0–1 price axis, 00:00 labels):
@@ -118,6 +118,8 @@ class EquityChartPanel : public QWidget {
     fincept::ui::KLineChartWidget* kline_ = nullptr;
     bool kline_reveal_pending_ = false; // kline_ built hidden, shown after the first show
     fincept::ui::PanelHeader* header_ = nullptr; // "CHART · SYMBOL" + timeframes (KLine backend)
+    QPushButton* provider_studies_ = nullptr;
+    QString provider_ticker_;
     QWidget* tf_bar_ = nullptr; // timeframe button row (KLine backend only), in the header
     QPushButton* tf_buttons_[6] = {};
     int active_tf_ = 2; // "15m" — matches EquityChart's default

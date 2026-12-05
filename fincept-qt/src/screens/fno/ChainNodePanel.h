@@ -21,7 +21,7 @@ struct OptionChain;
 namespace fincept::screens::fno {
 
 class OptionChainTable;
-class StrikePriceChart;
+class FnoStudyChart;
 
 // A separate, opt-in display around the chain. It never supplies a quote or a token to the trading system.
 class ChainNodePanel final : public QWidget {
@@ -73,7 +73,7 @@ class ChainNodePanel final : public QWidget {
     QPushButton* fetch_ = nullptr;
     QLabel* info_ = nullptr;
     QLabel* exposure_info_ = nullptr;
-    StrikePriceChart* chart_ = nullptr;
+    FnoStudyChart* chart_ = nullptr;
 };
 
 } // namespace fincept::screens::fno
