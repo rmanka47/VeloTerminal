@@ -225,6 +225,11 @@ def blank_port(p):
         arrivals=None,
         departures=None,
         waiting=None,
+        mean_dwell_hours=None,
+        completed_visit_count=None,
+        observed_wait_episodes=None,
+        waiting_observed_vessels=None,
+        mean_wait_hours=None,
         median_dwell_hours=None,
         median_wait_hours=None,
         calls=[],
@@ -391,6 +396,55 @@ def trimmed_path(points, limit=MAX_PATH):
     ]
 
 
+def measured_visit(port, durations):
+    port["completed_visit_count"] = len(durations)
+    port["mean_dwell_hours"] = round(statistics.mean(durations), 3) if durations else None
+    port["median_dwell_hours"] = round(statistics.median(durations), 3) if durations else None
+
+
+def port_day():
+    return {
+        "positions": 0,
+        "ships": set(),
+        "slots": 0,
+        "arrivals": 0,
+        "departures": 0,
+        "wait_ships": set(),
+        "wait_episodes": 0,
+        "wait_seconds": [],
+        "dwells": [],
+    }
+
+
+def add_wait_days(pid, reports, daily):
+    # A later day may confirm an approach that began yesterday. Do not backfill
+    # yesterday with that future evidence or extrapolate from a fix to midnight.
+    start = reports[0][0]["t"]
+    for day, items in groupby(reports, key=lambda row: utc(row[0]["t"])[:10]):
+        fixes = [r[0] for r in items]
+        if fixes[-1]["t"] - start < 1800:
+            continue
+        totals = daily[pid, day]
+        totals["wait_ships"].add(fixes[0]["mmsi"])
+        totals["wait_episodes"] += 1
+        if len(fixes) > 1:
+            totals["wait_seconds"].append(fixes[-1]["t"] - fixes[0]["t"])
+
+
+def evidence_strength(p, neighbor, fixes):
+    bracket = abs(p["t"] - neighbor["t"]) / 60
+    duration = (fixes[-1]["t"] - fixes[0]["t"]) / 60
+    score = 40 * max(0, 1 - bracket / 45) + 30 * min(1, len(fixes) / 6) + 30 * min(1, duration / 60)
+    return dict(
+        evidence_score=round(score),
+        bracket_minutes=round(bracket, 2),
+        low_speed_fixes=len(fixes),
+        low_speed_minutes=round(duration, 2),
+        evidence_known_at=utc(max(p["t"], neighbor["t"], fixes[-1]["t"])),
+        evidence_basis="Heuristic index (0–100), not a probability. Crossing precision: up to 40 points, declining linearly to zero over 45 minutes. Distinct low-speed timestamps: up to 30 at six fixes. Continuous slow time: up to 30 at 60 minutes.",
+    )
+
+
 def observations(points, ports, daily):
     spans = []
     events = []
@@ -411,12 +465,14 @@ def observations(points, ports, daily):
             if pid:
                 key = (pid, utc(pt["t"])[:10])
                 daily[key]["positions"] += 1
+                daily[key]["slots"] |= 1 << ((pt["t"] % 86400) // 900)
                 daily[key]["ships"].add(pt["mmsi"])
         for pid, group in groupby(tagged, key=lambda row: row[2]):
             wait = list(group)
             if pid and wait[-1][0]["t"] - wait[0][0]["t"] >= 1800:
                 hour = (wait[-1][0]["t"] - wait[0][0]["t"]) / 3600
                 spans.append((pid, wait[0][0], wait[-1][0], hour))
+                add_wait_days(pid, wait, daily)
         start = 0
         departure = None
         while start < len(tagged):
@@ -426,16 +482,21 @@ def observations(points, ports, daily):
                 end += 1
             if pid and end > start:
                 inside = [x[0] for x in tagged[start : end + 1]]
-                berthed = any(
-                    g[-1]["t"] - g[0]["t"] >= 900
-                    for slow, items in groupby(
-                        inside, key=lambda p: p["sog_kn"] is not None and p["sog_kn"] <= 1.0
+                runs = []
+                for slow, items in groupby(inside, key=lambda p: p["sog_kn"] is not None and p["sog_kn"] <= 1):
+                    if slow:
+                        fixes = list(items)
+                        if fixes[-1]["t"] - fixes[0]["t"] >= 900:
+                            runs.append(fixes)
+                if runs:
+                    first = runs[0]
+                    confirm = next(i for i, fix in enumerate(first) if fix["t"] - first[0]["t"] >= 900)
+                    arrival_fixes = first[: confirm + 1]
+                    departure_fixes = max(
+                        runs, key=lambda g: (min(1, len(g) / 6) + min(1, (g[-1]["t"] - g[0]["t"]) / 3600), len(g))
                     )
-                    if slow and (g := list(items))
-                )
-                if berthed:
 
-                    def event(kind, p, neighbor):
+                    def event(kind, p, neighbor, support):
                         result = {
                             "port": ports[pid]["name"],
                             "port_id": pid,
@@ -447,6 +508,7 @@ def observations(points, ports, daily):
                             "time": utc(p["t"]),
                             "earliest": utc(min(neighbor["t"], p["t"])),
                             "latest": utc(max(neighbor["t"], p["t"])),
+                            **evidence_strength(p, neighbor, support),
                             "confidence": "Inferred",
                             "evidence": "Observed geofence crossing and ≥15 minutes of consecutive low-speed reports. Time is bracketed by adjacent reports.",
                             "cargo": None,
@@ -458,7 +520,7 @@ def observations(points, ports, daily):
                         return result
 
                     if start > 0:
-                        arrival = event("Arrival", inside[0], tagged[start - 1][0])
+                        arrival = event("Arrival", inside[0], tagged[start - 1][0], arrival_fixes)
                         matching = [
                             v
                             for v in spans
@@ -488,9 +550,9 @@ def observations(points, ports, daily):
                                 }
                             )
                     if end + 1 < len(tagged):
-                        departure = event("Departure", tagged[end + 1][0], inside[-1])
+                        departure = event("Departure", tagged[end + 1][0], inside[-1], departure_fixes)
                         if start > 0:
-                            departure["dwell_hours"] = round((inside[-1]["t"] - inside[0]["t"]) / 3600, 2)
+                            departure["dwell_hours"] = round((inside[-1]["t"] - inside[0]["t"]) / 3600, 5)
             start = end + 1
     return events, trips, spans
 
@@ -547,7 +609,7 @@ def summarize(tracks, stats, source):
         source, rows_scanned=stats["rows_scanned"], rows_retained=0, truncated=bool(stats["truncated"])
     )
     ports = {p["id"]: p for p in out["ports"]}
-    daily = defaultdict(lambda: {"positions": 0, "ships": set(), "arrivals": 0, "departures": 0})
+    daily = defaultdict(port_day)
     region_counts = Counter()
     regional = defaultdict(lambda: {"slots": 0, "ships": set(), "count": 0})
     first = last = None
@@ -610,7 +672,10 @@ def summarize(tracks, stats, source):
             region.update(coverage="Historical tanker observations", observations=region_counts[region["id"]])
     for e in out["events"]:
         ports[e["port_id"]]["calls"].append(e)
-        daily[e["port_id"], e["time"][:10]][e["event"].lower() + "s"] += 1
+        day = daily[e["port_id"], e["evidence_known_at"][:10]]
+        day[e["event"].lower() + "s"] += 1
+        if e.get("dwell_hours") is not None:
+            day["dwells"].append(e["dwell_hours"])
     for pid, port in ports.items():
         nearby = [v for (place, _), v in daily.items() if place == pid]
         if not nearby:
@@ -621,12 +686,14 @@ def summarize(tracks, stats, source):
             observed_vessels=len(set().union(*(v["ships"] for v in nearby))),
             arrivals=sum(v["arrivals"] for v in nearby),
             departures=sum(v["departures"] for v in nearby),
-            waiting=len({k for k, _ in ww}),
+            waiting=len({k for k, _ in ww}) if ww else None,
+            waiting_observed_vessels=len({k for k, _ in ww}) if ww else None,
+            observed_wait_episodes=len(ww) if ww else None,
+            mean_wait_hours=round(statistics.mean(h for _, h in ww), 3) if ww else None,
             median_wait_hours=round(statistics.median([h for _, h in ww]), 2) if ww else None,
         )
         dwells = [c["dwell_hours"] for c in port["calls"] if c["dwell_hours"] is not None]
-        if dwells:
-            port["median_dwell_hours"] = round(statistics.median(dwells), 2)
+        measured_visit(port, dwells)
         port["calls"].sort(key=lambda x: x["time"], reverse=True)
     out["daily"] = [
         dict(
@@ -634,18 +701,65 @@ def summarize(tracks, stats, source):
             date=day,
             observations=v["positions"],
             observed_vessels=len(v["ships"]),
+            coverage_hours=v["slots"].bit_count() / 4,
+            waiting_vessels=len(v["wait_ships"]) if v["wait_episodes"] else None,
+            wait_episodes=v["wait_episodes"] or None,
+            observed_wait_hours=round(sum(v["wait_seconds"]) / 3600, 3) if v["wait_seconds"] else None,
+            mean_wait_hours=round(statistics.mean(v["wait_seconds"]) / 3600, 3) if v["wait_seconds"] else None,
+            wait_duration_sample_count=len(v["wait_seconds"]) if v["wait_episodes"] else None,
+            completed_visit_count=len(v["dwells"]),
+            mean_dwell_hours=round(statistics.mean(v["dwells"]), 3) if v["dwells"] else None,
             arrivals=v["arrivals"],
             departures=v["departures"],
             available_at=source["available_at"],
-            basis="Geofence inference in a partial AIS archive",
+            basis="Historical AIS geofences. Arrivals count on confirmation. Waits are a slow-approach proxy; hours use only that UTC day’s observed span per qualifying episode. Coverage_hours counts occupied 15-minute bins; receiver uptime unknown.",
         )
         for (pid, day), v in sorted(daily.items())
     ]
+    out["coverage"]["port_metrics_version"] = 2
     out["vessels"].sort(key=lambda x: (-x["point_count"], x["mmsi"]))
     out["coverage"]["total_vessels"] = len(out["vessels"])
     out["vessels"] = out["vessels"][:MAX_SHOWN]
     out["events"].sort(key=lambda e: e["time"], reverse=True)
     return out
+
+
+def reported_visit_statistics(result, records):
+    # Old Portnet archives may still include both ends of the same source visit.
+    # Neither matching vessel names nor nearby visits establishes a duration.
+    starts = {
+        (r["port_id"], r["port_call_id"]): epoch(r.get("time"))
+        for r in records
+        if r.get("event") == "Arrival" and r.get("port_call_id")
+    }
+    durations = defaultdict(dict)
+    completed = {}
+    for e in records:
+        if e.get("event") != "Departure" or not e.get("port_call_id"):
+            continue
+        pid, call = e["port_id"], e["port_call_id"]
+        hours = e.get("dwell_hours")
+        a, b = starts.get((pid, call)), epoch(e.get("time"))
+        if hours is None and a is not None and b is not None and b > a:
+            hours = round((b - a) / 3600, 5)
+        if hours is not None and hours > 0:
+            completed[pid, call] = hours
+            durations[pid, e["time"][:10]][call] = hours
+            e["dwell_hours"] = hours
+    for port in result["ports"]:
+        pid = port["id"]
+        if port.get("arrivals") is None and port.get("departures") is None:
+            continue
+        measured_visit(port, [h for (place, _), h in completed.items() if place == pid])
+        for e in port.get("calls", []):
+            if e.get("event") == "Departure" and (pid, e.get("port_call_id")) in completed:
+                e["dwell_hours"] = completed[pid, e["port_call_id"]]
+    for day in result["daily"]:
+        hours = list(durations[day["port_id"], day["date"]].values())
+        if records:
+            measured_visit(day, hours)
+    result["coverage"]["port_metrics_version"] = 2
+    return result
 
 
 def finnish_events(payloads, port_id, day, fetched, aggregate):
@@ -688,6 +802,12 @@ def finnish_events(payloads, port_id, day, fetched, aggregate):
             pub = epoch(area.get(field + "Timestamp"))
             reported = label(area.get(field + "Source"))
             with_cargo = c.get("arrivalWithCargo") if field == "ata" else None
+            dwell = None
+            if kind == "Departure":
+                arrival_times = [epoch(z.get("ata")) for z in c.get("portAreaDetails", [])]
+                arrivals = [a for a in arrival_times if a is not None]
+                if arrivals and min(arrivals) < stamp:
+                    dwell = round((stamp - min(arrivals)) / 3600, 5)
             records.append(
                 {
                     "port_id": port_id,
@@ -711,7 +831,7 @@ def finnish_events(payloads, port_id, day, fetched, aggregate):
                     "quantity": None,
                     "port_call_id": str(call_id),
                     "wait_hours": None,
-                    "dwell_hours": None,
+                    "dwell_hours": dwell,
                 }
             )
     out = empty()
@@ -764,7 +884,7 @@ def finnish_events(payloads, port_id, day, fetched, aggregate):
         out["coverage"]["status"] = "No port calls returned; reporting coverage unverified"
         p.update(arrivals=None, departures=None, observed_vessels=None, status="Coverage unverified")
         region.update(coverage="No source records returned", observations=0)
-    return out
+    return reported_visit_statistics(out, records)
 
 
 def public_day(port_id, day, clock):
@@ -871,7 +991,7 @@ def registered_port_history(db, result):
     )
 
 
-def persist(db, archive_id, result, tracks=None):
+def persist(db, archive_id, result, tracks=None, select=True):
     saved = utc(datetime.now(UTC).timestamp())
     with db:
         registered_port_history(db, result)
@@ -895,8 +1015,58 @@ def persist(db, archive_id, result, tracks=None):
             "INSERT INTO energy_maritime_days VALUES(?,?,?,?)",
             ((archive_id, row["port_id"], row["date"], json.dumps(row)) for row in result["daily"]),
         )
-        db.execute("INSERT OR REPLACE INTO energy_maritime_active VALUES(1,?)", (archive_id,))
+        if select:
+            db.execute("INSERT OR REPLACE INTO energy_maritime_active VALUES(1,?)", (archive_id,))
     return result
+
+
+def cached_archive(db, archive_id, content):
+    snapshot = json.loads(content)
+    if snapshot["coverage"].get("port_metrics_version") == 2:
+        return snapshot
+    if not archive_id.startswith(("csv:", "noaa:", "fintraffic:", "example-portnet")):
+        return snapshot
+    with db:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
+        snapshot = json.loads(
+            db.execute("SELECT content FROM energy_maritime_archive WHERE id=?", (archive_id,)).fetchone()[0]
+        )
+        if snapshot["coverage"].get("port_metrics_version") == 2:
+            return snapshot
+        if archive_id.startswith(("fintraffic:", "example-portnet")):
+            if snapshot.get("events"):
+                reported_visit_statistics(snapshot, snapshot["events"])
+            else:
+                # The old aggregate never retained paired actual timestamps.
+                snapshot["coverage"]["port_metrics_version"] = 2
+        else:
+            coverage = snapshot["coverage"]
+            tracks = defaultdict(dict)
+            for mmsi, t, raw in db.execute(
+                "SELECT mmsi,ts,point FROM energy_maritime_points WHERE archive_id=?", (archive_id,)
+            ):
+                tracks[mmsi][t] = json.loads(raw)
+            if tracks and sum(len(pts) for pts in tracks.values()) == coverage.get("rows_retained"):
+                snapshot = summarize(
+                    tracks,
+                    Counter(
+                        rows_scanned=coverage.get("rows_scanned", 0), truncated=coverage.get("truncated", False)
+                    ),
+                    coverage.copy(),
+                )
+            else:
+                # A rendered/decimated path cannot recover an approach wait or evidence score.
+                for port in snapshot.get("ports", []):
+                    dwells = [
+                        e["dwell_hours"]
+                        for e in port.get("calls", [])
+                        if e.get("event") == "Departure" and e.get("dwell_hours") is not None
+                    ]
+                    if dwells:
+                        measured_visit(port, dwells)
+                snapshot["coverage"]["port_metrics_version"] = 2
+        return persist(db, archive_id, snapshot, select=False)
 
 
 def daily_export(db):
@@ -906,7 +1076,7 @@ def daily_export(db):
     if not active:
         return {"rows": [], "observations": []}
     archive, content = active
-    snapshot = json.loads(content)
+    snapshot = cached_archive(db, archive, content)
     coverage = snapshot["coverage"]
     rows = snapshot["daily"]
     # Imported footprints differ. Give each input its own series identity so sample counts
@@ -923,6 +1093,14 @@ def daily_export(db):
         "departures": "reported calls" if name == "portnet" else "inferred departures",
         "observed_vessels": "vessels observed",
         "observations": "position reports",
+        "waiting_vessels": "distinct tankers observed waiting",
+        "wait_episodes": "observed wait episode-days",
+        "wait_duration_sample_count": "measurable wait episode-days",
+        "observed_wait_hours": "observed tanker-hours",
+        "mean_wait_hours": "hours per measurable wait episode-day",
+        "coverage_hours": "hours with eligible position reports",
+        "completed_visit_count": "paired completed visits",
+        "mean_dwell_hours": "hours per completed visit",
     }
     observations = []
     for row in rows[-1250:]:
@@ -940,7 +1118,7 @@ def daily_export(db):
                     published_at=None,
                     available_at=row["available_at"],
                     known_point_in_time=False,
-                    evidence=row["basis"] + ". " + coverage["notes"],
+                    evidence=row["basis"].rstrip(". ") + ". " + coverage["notes"],
                     basis=row["basis"],
                     source_url=coverage.get("source_url"),
                 )
@@ -1076,9 +1254,9 @@ def maritime_command(db, action, args):
     clock = datetime.now(UTC)
     if action in {"maritime", "maritime_view"}:
         row = db.execute(
-            "SELECT content FROM energy_maritime_archive JOIN energy_maritime_active ON archive_id=id WHERE singleton=1"
+            "SELECT id,content FROM energy_maritime_archive JOIN energy_maritime_active ON archive_id=id WHERE singleton=1"
         ).fetchone()
-        return json.loads(row[0]) if row else empty()
+        return cached_archive(db, row[0], row[1]) if row else empty()
     if action in {"maritime_cargo_import", "maritime_cargo"}:
         if action == "maritime_cargo_import" and not args.get("path"):
             raise ValueError("Choose a cargo evidence CSV.")
@@ -1107,6 +1285,7 @@ def maritime_command(db, action, args):
     sample = action == "maritime_archive"
     if sample and args.get("source") == "fintraffic":
         result = json.loads((ARCHIVES / "fintraffic_skoldvik_20250501.json").read_text(encoding="utf-8"))
+        reported_visit_statistics(result, result["events"])
         return persist(db, "example-portnet-20250501", result)
     if sample and args.get("source") not in (None, "", "noaa"):
         raise ValueError("Unknown archive example.")
@@ -1137,5 +1316,5 @@ def maritime_command(db, action, args):
     if existing:
         with db:
             db.execute("INSERT OR REPLACE INTO energy_maritime_active VALUES(1,?)", (key,))
-        return json.loads(existing[0])
+        return cached_archive(db, key, existing[0])
     return persist(db, key, summarize(tracks, stats, source), tracks)

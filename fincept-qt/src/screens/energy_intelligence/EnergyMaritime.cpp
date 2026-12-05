@@ -315,18 +315,39 @@ QWidget* EnergyMaritime::build_ports() {
     connect(reference_ports_, &QCheckBox::toggled, this, &EnergyMaritime::draw_ports);
     layout->addLayout(top);
     auto* split = new QSplitter(Qt::Vertical, page);
-    ports_ = marine_table(split, "energyPortTable",
-                          {tr("Port"), tr("Region"), tr("Arrivals"), tr("Departures"), tr("Waiting proxy"),
-                           tr("Vessels observed"), tr("Occupancy"), tr("Median dwell (h)")});
+    ports_ =
+        marine_table(split, "energyPortTable",
+                     {tr("Port"), tr("Region"), tr("Arrivals"), tr("Departures"), tr("Slow-approach vessels"),
+                      tr("Vessels observed"), tr("Occupancy"), tr("Median dwell (h)"), tr("Mean completed visit (h)"),
+                      tr("Completed visits"), tr("Slow episodes"), tr("Mean slow episode (h)")});
     ports_->setColumnWidth(0, 210);
+    ports_->horizontalHeaderItem(4)->setToolTip(
+        tr("Observed slow approaches are a congestion proxy. A qualifying episode contains at least 30 minutes at or "
+           "below 0.7 knots in the port approach ring."));
+    ports_->horizontalHeaderItem(8)->setToolTip(
+        tr("Arithmetic mean duration of observed port visits with both entry and exit."));
     calls_ = marine_table(split, "energyPortCalls",
                           {tr("Event (UTC)"), tr("Vessel"), tr("Event"), tr("Confidence"), tr("Tanker type"),
-                           tr("Arrived with cargo"), tr("Evidence")});
+                           tr("Arrived with cargo"), tr("Evidence strength / 100"), tr("Evidence")});
     calls_->setColumnWidth(0, 178);
     calls_->setColumnWidth(1, 154);
     calls_->setColumnWidth(3, 168);
     split->setSizes({220, 160});
     layout->addWidget(split, 1);
+    auto* detail = new QPlainTextEdit(page);
+    detail->setObjectName(QStringLiteral("energyPortEventDetail"));
+    detail->setAccessibleName(tr("Selected port event evidence"));
+    detail->setReadOnly(true);
+    detail->setMaximumHeight(94);
+    detail->hide();
+    layout->addWidget(detail);
+    connect(calls_, &QTableWidget::itemSelectionChanged, detail, [this, detail] {
+        const auto selected = calls_->selectedItems();
+        const auto* event = selected.isEmpty() ? nullptr : calls_->item(selected.front()->row(), 0);
+        const auto text = event ? event->toolTip() : QString();
+        detail->setPlainText(text);
+        detail->setVisible(!text.isEmpty());
+    });
     return page;
 }
 
@@ -862,13 +883,21 @@ void EnergyMaritime::draw_ports() {
         const auto& port = shown_ports_.at(i);
         const int region_row = region_->findData(marine_region(port));
         const QString region = region_row > 0 ? region_->itemText(region_row) : marine_region(port);
-        marine_row(ports_, i,
-                   {marine_value(port, "name"), region, marine_value(port, "arrivals"),
-                    marine_value(port, "departures"), marine_value(port, "waiting"),
-                    (port.value("arrivals").isNull() && port.value("departures").isNull())
-                        ? marineMissing
-                        : marine_value(port, "observed_vessels"),
-                    marine_value(port, "occupancy"), marine_format(marine_number(port, "median_dwell_hours"))});
+        marine_row(
+            ports_, i,
+            {marine_value(port, "name"), region, marine_value(port, "arrivals"), marine_value(port, "departures"),
+             marine_value(port, port.contains("waiting_observed_vessels") ? "waiting_observed_vessels" : "waiting"),
+             (port.value("arrivals").isNull() && port.value("departures").isNull())
+                 ? marineMissing
+                 : marine_value(port, "observed_vessels"),
+             marine_value(port, "occupancy"), marine_format(marine_number(port, "median_dwell_hours")),
+             marine_number(port, "completed_visit_count") > 0
+                 ? marine_format(marine_number(port, "mean_dwell_hours"), 2)
+                 : marineMissing,
+             marine_value(port, "completed_visit_count"), marine_value(port, "observed_wait_episodes"),
+             marine_number(port, "observed_wait_episodes") > 0
+                 ? marine_format(marine_number(port, "mean_wait_hours"), 2)
+                 : marineMissing});
         ports_->item(i, 0)->setToolTip(marine_value(port, "basis"));
     }
     ports_->setMaximumHeight(
@@ -915,23 +944,56 @@ void EnergyMaritime::show_calls() {
     calls_->setRowCount(count);
     for (int i = 0; i < count; ++i) {
         const auto& e = eligible.at(i);
+        const double strength = marine_number(e, "evidence_score");
+        const bool scored = marine_text(e, "confidence").startsWith(QStringLiteral("Inferred"), Qt::CaseInsensitive) &&
+                            std::isfinite(strength) && strength >= 0 && strength <= 100;
         marine_row(calls_, i,
                    {marine_utc(e.value("time")), marine_value(e, "name"), marine_value(e, "event"),
                     marine_value(e, "confidence"), marine_value(e, "subtype"),
                     e.value("arrival_with_cargo").isBool()
                         ? (e.value("arrival_with_cargo").toBool() ? tr("Reported yes") : tr("Reported no"))
                         : marineMissing,
-                    marine_value(e, "evidence")});
-        QStringList evidence{marine_value(e, "evidence")};
+                    scored ? marine_format(strength, 0) : marineMissing, marine_value(e, "evidence")});
+        QStringList evidence{QStringLiteral("%1 · %2 · %3 UTC")
+                                 .arg(marine_value(e, "name"), marine_value(e, "event"), marine_utc(e.value("time")))};
+        const auto source = marine_text(snapshot_.value("coverage").toObject(), "provider");
+        if (!source.isEmpty())
+            evidence << source;
+        if (const auto basis = marine_text(e, "evidence"); !basis.isEmpty())
+            evidence << basis;
+        if (scored) {
+            evidence << tr("Heuristic evidence strength %1/100").arg(marine_format(strength, 0));
+            if (const auto basis = marine_text(e, "evidence_basis"); !basis.isEmpty())
+                evidence << basis;
+            for (const auto& pair : {qMakePair(QStringLiteral("bracket_minutes"), tr("Crossing bracket %1 min")),
+                                     qMakePair(QStringLiteral("low_speed_fixes"), tr("%1 low-speed fixes")),
+                                     qMakePair(QStringLiteral("low_speed_minutes"), tr("Low speed for %1 min"))}) {
+                if (std::isfinite(marine_number(e, pair.first)))
+                    evidence << pair.second.arg(marine_value(e, pair.first));
+            }
+        }
         for (const auto& pair : {qMakePair(QStringLiteral("earliest"), tr("Earliest bound")),
                                  qMakePair(QStringLiteral("latest"), tr("Latest bound")),
-                                 qMakePair(QStringLiteral("reported_at"), tr("Source report"))})
+                                 qMakePair(QStringLiteral("reported_at"), tr("Source report")),
+                                 qMakePair(QStringLiteral("evidence_known_at"), tr("Evidence available"))})
             if (const auto stamp = marine_stamp(e.value(pair.first)); stamp > 0)
                 evidence << pair.second + ' ' + marine_utc(stamp) + QStringLiteral(" UTC");
+        if (const auto url = marine_text(e, "source_url"); !url.isEmpty())
+            evidence << url;
         calls_->item(i, 0)->setToolTip(evidence.join('\n'));
         calls_->item(i, calls_->columnCount() - 1)->setToolTip(evidence.join('\n'));
     }
+    if (count > 0)
+        calls_->selectRow(0);
     QStringList facts{marine_value(port, "name"), tr("%1 dated events").arg(eligible.size())};
+    if (std::isfinite(marine_number(port, "waiting_observed_vessels")) &&
+        std::isfinite(marine_number(port, "observed_wait_episodes")))
+        facts << tr("Slow-approach proxy · %1 vessels in %2 episodes")
+                     .arg(marine_value(port, "waiting_observed_vessels"), marine_value(port, "observed_wait_episodes"));
+    if (marine_number(port, "completed_visit_count") > 0 && std::isfinite(marine_number(port, "mean_dwell_hours")))
+        facts << tr("Mean completed visit %1 h (%2 visits)")
+                     .arg(marine_format(marine_number(port, "mean_dwell_hours"), 2),
+                          marine_value(port, "completed_visit_count"));
     if (std::isfinite(marine_number(port, "median_wait_hours")))
         facts << tr("Median wait %1 h").arg(marine_format(marine_number(port, "median_wait_hours")));
     if (const auto basis = marine_text(port, "basis"); !basis.isEmpty())
