@@ -5,6 +5,9 @@
 //   {
 //     "ok":            bool    — GET <api_base_url>/health answered 2xx
 //     "latency_ms":    int     — round-trip of that request, -1 when it failed
+//     "elapsed_ms":    int     — includes failed attempts, never replaced by a rolling average
+//     "send_ms", "wait_ms", "receive_ms" — optional phases when all three are observable
+//     "handoff_ms":    int     — time from HTTP completion to handling on the GUI thread
 //     "http_status":   int     — HTTP status, 0 when no response arrived
 //     "error":         string  — short failure reason, empty when ok
 //     "checked_at_ms": int64   — wall clock (ms since epoch) of the probe
@@ -21,19 +24,21 @@
 //
 // Cadence is owned by the hub (CLAUDE.md D3): TTL 2 min while healthy, 30 s
 // after a failure so recovery shows up quickly — each stretched to the server's
-// X-Poll-Interval when that is longer (capped at an hour); min_interval 20 s. Consumers
-// subscribe in showEvent() and unsubscribe in hideEvent(); with no subscriber
-// nothing is probed.
+// X-Poll-Interval or Retry-After when longer (capped at an hour). Manual
+// refresh respects the server minimum too. Consumers subscribe in showEvent()
+// and unsubscribe in hideEvent(). Nothing is probed without a subscriber.
 
 #include "datahub/Producer.h"
 
+#include <QDeadlineTimer>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 
-class QNetworkAccessManager;
-
 namespace fincept::services {
+
+class HealthProbe;
 
 class ConnectivityService : public QObject, public fincept::datahub::Producer {
     Q_OBJECT
@@ -57,11 +62,13 @@ class ConnectivityService : public QObject, public fincept::datahub::Producer {
     explicit ConnectivityService(QObject* parent = nullptr);
     Q_DISABLE_COPY(ConnectivityService)
 
-    void probe();
+    void publish_reading(QJsonObject reading, const QByteArray& interval, const QByteArray& retry);
 
-    QNetworkAccessManager* nam_ = nullptr;
+    HealthProbe* probe_;
+    QDeadlineTimer next_probe_;
+    QDeadlineTimer expires_;
+    QJsonObject last_reading_;
     bool hub_registered_ = false;
-    bool probe_in_flight_ = false;
 };
 
 } // namespace fincept::services

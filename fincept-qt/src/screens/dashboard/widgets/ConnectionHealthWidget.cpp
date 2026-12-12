@@ -3,6 +3,7 @@
 #include "core/events/EventBus.h"
 #include "datahub/DataHub.h"
 #include "python/PythonSetupManager.h"
+#include "screens/dashboard/ApiHealthText.h"
 #include "services/connectivity/ConnectivityService.h"
 #include "trading/AccountManager.h"
 #include "trading/BrokerTopic.h"
@@ -107,8 +108,7 @@ ConnectionHealthWidget::ConnectionHealthWidget(const QJsonObject& /*cfg*/, QWidg
     connect(table_, &QTableWidget::cellDoubleClicked, this,
             [this](int row, int /*col*/) { on_row_double_clicked(row); });
 
-    // Title-bar refresh: re-probe the API now (the producer's 1 req/s cap still
-    // applies) and re-read every local source.
+    // The shared producer respects the API's polling interval on manual refresh too.
     connect(this, &BaseWidget::refresh_requested, this, [this]() {
         fincept::datahub::DataHub::instance().request(fincept::services::ConnectivityService::health_topic(),
                                                       /*force=*/true);
@@ -203,14 +203,13 @@ void ConnectionHealthWidget::append_api_row(QVector<Row>& rows) const {
         r.state = tr("ONLINE");
         r.tone = Tone::Pos;
         r.detail = tr("%1 ms · %2 · %3").arg(latency).arg(endpoint, when);
-        r.tooltip = tr("Fincept API %1 reachable — round trip %2 ms (checked %3)").arg(endpoint).arg(latency).arg(when);
     } else {
         const QString error = last_health_.value("error").toString();
         r.state = tr("OFFLINE");
         r.tone = Tone::Neg;
         r.detail = tr("%1 · %2").arg(error, when);
-        r.tooltip = tr("Fincept API %1 unreachable: %2 (checked %3)").arg(endpoint, error, when);
     }
+    r.tooltip = ApiHealthText::tooltip(last_health_);
     rows.append(r);
 }
 

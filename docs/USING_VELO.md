@@ -8,6 +8,23 @@ Velo Terminal is a desktop workstation for researching investments, following ma
 2. Complete the Python environment setup when prompted. It downloads the software used by market data, charts and analytics. If you defer it, you can return to **Settings → Python Env**.
 3. Sign in with a Fincept account and set the device PIN when prompted. Fincept operates the account service used by this edition. On the plan screen, **CONTINUE WITH FREE** opens the workspace. You can leave paid services, broker credentials and cloud sync unset for the example below.
 
+## Dashboard latency
+
+**API LAT** beside **MEM** shows how long the latest successful Fincept health check took. A red **725 ms** beside green **READY** means the service answered successfully in 0.725 seconds. The status says nothing about quote freshness, broker connectivity or order execution. Check the timestamp and provider on the quote and use broker acknowledgments and fills to review execution.
+
+Hover over **API LAT** or the Fincept row in **Connection Health** to see the endpoint, local check time and a breakdown when available.
+
+| Reading | What it measures |
+| --- | --- |
+| Start to send | Time from starting the check through sending the request, including any new connection and encryption setup. |
+| Waiting for headers | The network trip and the time the service needs to respond. Velo cannot separate those two from the client alone. |
+| Receiving response | Time from receipt of the headers until the response finishes. |
+| Additional wait for Velo’s UI | Time after the response finished until the app thread handled it. This is shown separately from API LAT. |
+
+The number is the full duration of one request. Green is under 100 ms, amber is 100–299 ms and red starts at 300 ms. **---** means the first check is pending. **ERR** means the check failed. Hover to see the failure and elapsed time. Velo omits the phase breakdown if a redirect, retry or missing timing signal makes it unreliable.
+
+While a dashboard subscriber is visible, Velo normally checks `https://api.fincept.in/health` every two minutes. It keeps the connection available for three minutes between checks when the network permits, and fetches a new response on each check. A failure normally retries after 30 seconds. Server instructions may extend those intervals up to one hour. Refreshing during the minimum wait retains the original reading and check time. Each request has a five-second deadline.
+
 ## What you can do
 
 | Workspace | What you do there |

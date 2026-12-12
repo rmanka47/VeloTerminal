@@ -33,7 +33,7 @@ if(WIN32 AND CMAKE_HOST_WIN32)
     unset(_fincept_sdk_dirs)
 endif()
 
-project(VeloTerminal VERSION 5.1.0 LANGUAGES C CXX)
+project(VeloTerminal VERSION 5.1.1 LANGUAGES C CXX)
 
 # Strip C/C++ flags out of RC invocations — rc.exe only understands /D, /I, /fo.
 if(WIN32)
@@ -1516,6 +1516,7 @@ set(SERVICE_SOURCES
     # Fincept API health probe (DataHub producer, system:health) and the
     # dashboard Web Scraper's shared fetch+parse service.
     src/services/connectivity/ConnectivityService.cpp
+    src/services/connectivity/HealthProbe.cpp
     src/services/web_scrape/WebScrapeService.cpp
     # Python data-connector catalogue (resources/data_connectors.json) + shared runner/cache.
     src/services/connectors/ConnectorCatalog.cpp
@@ -2781,6 +2782,7 @@ set_source_files_properties(
     # Added 2026-10: kept out of unity batches so adding them does not
     # re-batch (and possibly collide) every later service file.
     src/services/connectivity/ConnectivityService.cpp
+    src/services/connectivity/HealthProbe.cpp
     src/services/web_scrape/WebScrapeService.cpp
     src/screens/crypto_trading/CryptoBottomPanel.cpp
     src/screens/crypto_trading/CryptoChart.cpp

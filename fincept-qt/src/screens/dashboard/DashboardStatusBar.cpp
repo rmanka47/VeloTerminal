@@ -1,4 +1,5 @@
 #include "screens/dashboard/DashboardStatusBar.h"
+#include "screens/dashboard/ApiHealthText.h"
 #include "screens/dashboard/DashboardPaint.h"
 
 #include "core/market/MarketProfile.h"
@@ -159,7 +160,7 @@ DashboardStatusBar::DashboardStatusBar(QWidget* parent) : QWidget(parent) {
     rl->addWidget(mem_label_);
     rl->addWidget(make_sep());
 
-    latency_label_ = new QLabel(tr("LAT: ---"));
+    latency_label_ = new QLabel;
     latency_label_->setObjectName("dsLatency");
     latency_label_->setProperty("tone", QStringLiteral("dim"));
     rl->addWidget(latency_label_);
@@ -345,35 +346,27 @@ void DashboardStatusBar::on_health(const QVariant& v) {
     const QJsonObject o = v.toJsonObject();
     if (o.isEmpty())
         return;
-    const bool ok = o.value("ok").toBool();
-    last_health_error_ = o.value("error").toString();
-    last_health_checked_ms_ = static_cast<qint64>(o.value("checked_at_ms").toDouble());
-    last_latency_ms_ = ok ? o.value("latency_ms").toInt(-1) : -1;
+    last_health_ = o;
+    show_api_timing();
+    set_api_state(o.value("ok").toBool() ? 1 : 0);
+    fit_left_groups();
+}
 
-    if (last_latency_ms_ < 0) {
-        latency_label_->setText(tr("LAT: ERR"));
-        set_tone(latency_label_, "tone", QStringLiteral("neg"));
-    } else {
-        latency_label_->setText(tr("LAT: %1ms").arg(last_latency_ms_));
-        set_tone(latency_label_, "tone",
-                 last_latency_ms_ < 100   ? QStringLiteral("pos")
-                 : last_latency_ms_ < 300 ? QStringLiteral("warn")
-                                          : QStringLiteral("neg"));
-    }
-
-    const QString when = last_health_checked_ms_ > 0
-                             ? QDateTime::fromMSecsSinceEpoch(last_health_checked_ms_).toString("HH:mm:ss")
-                             : QString();
-    const QString tip = ok ? tr("Fincept API %1 reachable — round trip %2 ms (checked %3)")
-                                 .arg(o.value("endpoint").toString())
-                                 .arg(last_latency_ms_)
-                                 .arg(when)
-                           : tr("Fincept API %1 unreachable: %2 (checked %3)")
-                                 .arg(o.value("endpoint").toString(), last_health_error_, when);
+void DashboardStatusBar::show_api_timing() {
+    const auto latency = last_health_.value("ok").toBool() ? last_health_.value("latency_ms").toInt(-1) : -1;
+    latency_label_->setText(ApiHealthText::label(last_health_));
+    set_tone(latency_label_, "tone",
+             last_health_.isEmpty() ? QStringLiteral("dim")
+             : latency < 0          ? QStringLiteral("neg")
+             : latency < 100        ? QStringLiteral("pos")
+             : latency < 300        ? QStringLiteral("warn")
+                                    : QStringLiteral("neg"));
+    const auto tip = ApiHealthText::tooltip(last_health_);
     latency_label_->setToolTip(tip);
+    latency_label_->setAccessibleDescription(tip);
     feeds_label_->setToolTip(tip);
-
-    set_api_state(ok ? 1 : 0);
+    feeds_caption_lbl_->setToolTip(tip);
+    ready_lbl_->setToolTip(tip);
 }
 
 void DashboardStatusBar::set_api_state(int state) {
@@ -515,23 +508,15 @@ void DashboardStatusBar::retranslateUi() {
         session_lbl_->setText(tr("SESSION:"));
     if (layout_caption_lbl_)
         layout_caption_lbl_->setText(tr("LAYOUT:"));
-    if (feeds_caption_lbl_) {
+    if (feeds_caption_lbl_)
         feeds_caption_lbl_->setText(tr("API:"));
-        feeds_caption_lbl_->setToolTip(tr("Fincept API health — probed every 30 s while the dashboard is visible"));
-    }
     update_ready_label();
     if (layout_label_)
         layout_label_->setText(layout_count_ > 0 ? tr("ACTIVE") : tr("EMPTY"));
     if (feeds_label_)
         feeds_label_->setText(api_state_ > 0 ? tr("ONLINE") : api_state_ == 0 ? tr("OFFLINE") : tr("CHECKING"));
-    if (latency_label_) {
-        if (last_latency_ms_ == -2)
-            latency_label_->setText(tr("LAT: ---"));
-        else if (last_latency_ms_ < 0)
-            latency_label_->setText(tr("LAT: ERR"));
-        else
-            latency_label_->setText(tr("LAT: %1ms").arg(last_latency_ms_));
-    }
+    if (latency_label_)
+        show_api_timing();
     // mem_label_ refreshes on its own timer; immediate re-tick keeps the label fresh.
     update_memory();
     update_feed_lamps();

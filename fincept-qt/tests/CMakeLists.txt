@@ -1280,6 +1280,12 @@ fincept_add_test(tst_unusualwhales_chatdraft
     tst_unusualwhales_chatdraft.cpp
     "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesChatDraft.cpp")
 
+# Exercise Qt HTTP timing, pooling, redirects and timeouts entirely on loopback.
+fincept_add_test(tst_health_probe
+    tst_health_probe.cpp
+    "${PROJECT_SOURCE_DIR}/src/services/connectivity/HealthProbe.cpp")
+target_link_libraries(tst_health_probe PRIVATE Qt6::Network)
+
 # The Energy worker uses only the Python standard library. Run its offline fixtures
 # and end-to-end SQLite checks alongside the native suites when Python is installed.
 find_package(Python3 3.10 QUIET COMPONENTS Interpreter)

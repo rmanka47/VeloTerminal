@@ -16,6 +16,9 @@
     <binary>VeloTerminal</binary>
   </provides>
   <releases>
+    <release version="5.1.1" date="2026-12-12">
+      <description><p>Keep dashboard API health checks off the UI thread, reuse eligible connections and explain the response time.</p></description>
+    </release>
     <release version="5.1.0" date="2026-12-12">
       <description><p>Company thesis and valuation, SPY options replay, market data connection checks and order risk review.</p></description>
     </release>

@@ -10,6 +10,8 @@ On a 64-bit Intel or AMD Windows PC, download the installer, double-click it and
 
 [Windows installer and matching source](https://github.com/rmanka47/VeloTerminal/releases/latest)
 
+Version 5.1.1 keeps the dashboard’s Fincept API connection available between checks. Hover over **API LAT** to see how much time Velo spent sending the request, waiting for the reply and receiving it. [How to read the timing](docs/USING_VELO.md#dashboard-latency)
+
 Version 5.1.0 adds **Equity Research → Thesis & Valuation**, **Options Flow → Market Data** and **Navigate → Trading & Portfolio → Investment Desk**. Try the [interview walkthrough](docs/INVESTMENT_DEMO.md) to inspect an annual filing, compare a SPY options setup with its benchmark and reconcile an order in the local PAPER account. The included quotes are synthetic. No brokerage or data subscription is needed for the walkthrough.
 
 [Investment Desk guide and live prerequisites](docs/INVESTMENT_DESK.md) · [Import timestamped SPY quotes](docs/SPY_REPLAY.md)

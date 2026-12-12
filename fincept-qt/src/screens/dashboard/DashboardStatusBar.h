@@ -1,5 +1,6 @@
 #pragma once
 #include <QHideEvent>
+#include <QJsonObject>
 #include <QLabel>
 #include <QShowEvent>
 #include <QTimer>
@@ -58,6 +59,7 @@ class DashboardStatusBar : public QWidget {
     void update_memory();
     void update_feed_lamps();
     void on_health(const QVariant& v);
+    void show_api_timing();
     void set_api_state(int state); // -1 unknown/checking, 0 offline, 1 online
     /// "● READY / OFFLINE / CHECKING" from api_state_.
     void update_ready_label();
@@ -90,10 +92,8 @@ class DashboardStatusBar : public QWidget {
     QLabel* ready_lbl_ = nullptr;
     QVector<FeedLamp> lamps_;
     int layout_count_ = 0;
-    int api_state_ = -1;       // -1 checking, 0 offline, 1 online
-    int last_latency_ms_ = -2; // -2 = no probe yet, -1 = error
-    QString last_health_error_;
-    qint64 last_health_checked_ms_ = 0;
+    int api_state_ = -1; // -1 checking, 0 offline, 1 online
+    QJsonObject last_health_;
     bool hub_active_ = false;
 
     PendingOrdersBadge* pending_badge_ = nullptr;

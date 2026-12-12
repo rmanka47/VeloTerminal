@@ -5,13 +5,10 @@
 #include "datahub/DataHub.h"
 #include "datahub/TopicPolicy.h"
 #include "network/http/HttpClient.h"
+#include "services/connectivity/HealthProbe.h"
 
 #include <QDateTime>
-#include <QElapsedTimer>
 #include <QJsonObject>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QUrl>
 
 #include <algorithm>
@@ -23,12 +20,10 @@ namespace connectivity_service_detail {
 
 constexpr const char* kConnectivityServiceTag = "ConnectivityService";
 constexpr const char* kConnectivityHealthTopic = "system:health";
-// Whole-request budget. A probe slower than this is reported as a failure —
-// the status bar would show it red anyway.
-constexpr int kConnectivityProbeTimeoutMs = 5000;
 // GET /health runs a database round trip on the server. Every visible dashboard
 // status bar probed every 30 s (120 an hour per terminal, idle or not); a latency
-// lamp does not need that. The connection tile's ⟳ still probes on demand.
+// lamp does not need that. A manual refresh observes the server's minimum interval.
+constexpr int kMinIntervalMs = 20 * 1000;
 constexpr int kConnectivityHealthyTtlMs = 2 * 60 * 1000;
 // After a failed probe the reading ages out sooner, so a recovered backend is
 // picked up within ~30 s — not every 15 s from every terminal while it is down.
@@ -43,7 +38,9 @@ ConnectivityService& ConnectivityService::instance() {
     return s;
 }
 
-ConnectivityService::ConnectivityService(QObject* parent) : QObject(parent) {}
+ConnectivityService::ConnectivityService(QObject* parent) : QObject(parent), probe_(new HealthProbe(this)) {
+    connect(probe_, &HealthProbe::completed, this, &ConnectivityService::publish_reading);
+}
 
 QString ConnectivityService::health_topic() {
     return QString::fromLatin1(csd::kConnectivityHealthTopic);
@@ -57,10 +54,10 @@ void ConnectivityService::ensure_registered_with_hub() {
 
     fincept::datahub::TopicPolicy policy;
     policy.ttl_ms = csd::kConnectivityHealthyTtlMs;
-    policy.min_interval_ms = 20 * 1000;
+    policy.min_interval_ms = csd::kMinIntervalMs;
     // Slightly above the request's own timeout so the hub never declares the
     // probe stuck while the reply is still allowed to arrive.
-    policy.refresh_timeout_ms = csd::kConnectivityProbeTimeoutMs + 5000;
+    policy.refresh_timeout_ms = HealthProbe::timeout_ms + 5000;
     hub.set_policy(health_topic(), policy);
 
     hub_registered_ = true;
@@ -74,96 +71,54 @@ QStringList ConnectivityService::topic_patterns() const {
 void ConnectivityService::refresh(const QStringList& topics) {
     if (!topics.contains(health_topic()))
         return;
-    probe();
+    const QUrl base(AppConfig::instance().api_base_url());
+    // A forced DataHub refresh can bypass its normal minimum interval. Do not
+    // repoll a rate-limited server or renew the timestamp of the original sample.
+    if (!next_probe_.hasExpired() && !last_reading_.isEmpty() &&
+        last_reading_.value("endpoint").toString() == base.host()) {
+        const auto remaining = std::max<qint64>(1, expires_.remainingTime());
+        datahub::DataHub::instance().publish(health_topic(), last_reading_, std::chrono::milliseconds(remaining));
+        return;
+    }
+    probe_->request(base);
 }
 
-void ConnectivityService::probe() {
-    if (probe_in_flight_)
-        return; // a manual request() raced the scheduler — one probe is enough
-    if (!nam_)
-        nam_ = new QNetworkAccessManager(this);
+void ConnectivityService::publish_reading(QJsonObject reading, const QByteArray& interval, const QByteArray& retry) {
+    const bool ok = reading.value("ok").toBool();
+    const auto endpoint = reading.value("endpoint").toString();
+    const auto error = reading.value("error").toString();
+    const int status = reading.value("http_status").toInt();
+    auto server_min = HttpClient::poll_interval_ms(interval);
+    if (!ok && !retry.isEmpty()) {
+        const auto retry_date = QDateTime::fromString(QString::fromLatin1(retry), Qt::RFC2822Date);
+        const auto delay = retry_date.isValid() ? QDateTime::currentDateTimeUtc().msecsTo(retry_date)
+                                                : HttpClient::poll_interval_ms(retry);
+        server_min = std::max(server_min, std::min(delay, HttpClient::kMaxPollIntervalMs));
+    }
+    const auto minimum = std::max<qint64>(csd::kMinIntervalMs, server_min);
+    const auto ttl = std::max<qint64>(ok ? csd::kConnectivityHealthyTtlMs : csd::kConnectivityFailedTtlMs, minimum);
+    next_probe_ = QDeadlineTimer(minimum, Qt::PreciseTimer);
+    expires_ = QDeadlineTimer(ttl, Qt::PreciseTimer);
+    reading["interval_ms"] = ttl;
+    last_reading_ = reading;
 
-    const QUrl base(AppConfig::instance().api_base_url());
-    QUrl url = base;
-    url.setPath(base.path().endsWith(QLatin1Char('/')) ? base.path() + QStringLiteral("health")
-                                                       : base.path() + QStringLiteral("/health"));
-    const QString endpoint = base.host();
-
-    QNetworkRequest req(url);
-    req.setTransferTimeout(csd::kConnectivityProbeTimeoutMs);
-    // A cached 200 would report a dead backend as healthy.
-    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-
-    QElapsedTimer started;
-    started.start();
-    probe_in_flight_ = true;
-    QNetworkReply* reply = nam_->get(req);
-
-    // `this` is the connection context, so the slot is dropped with the service.
-    connect(reply, &QNetworkReply::finished, this, [this, reply, started, endpoint]() {
-        reply->deleteLater();
-        probe_in_flight_ = false;
-
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const bool transport_ok = reply->error() == QNetworkReply::NoError;
-        const bool ok = transport_ok && status >= 200 && status < 300;
-        const qint64 elapsed = started.elapsed();
-        // The server's "do not probe /health faster than this" (X-Poll-Interval,
-        // capped at an hour; 0 when absent — older server, or no response at all).
-        // The reading's TTL — which is what schedules the next automatic probe —
-        // is max(own TTL, hint). A manual ⟳ still probes on demand.
-        const qint64 hint_ms = fincept::HttpClient::poll_interval_ms(reply->rawHeader("X-Poll-Interval"));
-
-        QString error;
-        if (!ok) {
-            if (reply->error() == QNetworkReply::OperationCanceledError ||
-                reply->error() == QNetworkReply::TimeoutError)
-                error = QStringLiteral("timeout after %1 ms").arg(csd::kConnectivityProbeTimeoutMs);
-            else if (!transport_ok)
-                error = reply->errorString();
-            else
-                error = QStringLiteral("HTTP %1").arg(status);
-        }
-
-        QJsonObject payload{
-            {"ok", ok},
-            {"latency_ms", ok ? static_cast<int>(elapsed) : -1},
-            {"http_status", status},
-            {"error", error},
-            {"checked_at_ms", QDateTime::currentMSecsSinceEpoch()},
-            {"endpoint", endpoint},
-        };
-
-        auto& hub = fincept::datahub::DataHub::instance();
-        // Logged on change only: reachable -> unreachable (WARN, with the reason),
-        // later failed probes at DEBUG, unreachable -> reachable (INFO, outage length).
-        auto& logger = fincept::Logger::instance();
-        const QString state_key = QStringLiteral("backend|") + endpoint;
-        if (ok) {
-            fincept::LogTransition was;
-            if (logger.transition_possible(0) && logger.transition(csd::kConnectivityServiceTag, state_key, 0, &was))
-                LOG_INFO(csd::kConnectivityServiceTag,
-                         logf("Backend reachable again", {{"endpoint", endpoint},
-                                                          {"outage_s", was.ms_in_previous / 1000},
-                                                          {"failed_probes", was.observations_in_previous}}));
-            if (hint_ms > csd::kConnectivityHealthyTtlMs)
-                hub.publish(health_topic(), QVariant::fromValue(payload), std::chrono::milliseconds(hint_ms));
-            else
-                hub.publish(health_topic(), QVariant::fromValue(payload)); // the policy's TTL, as before
-        } else {
-            if (logger.transition(csd::kConnectivityServiceTag, state_key, 1))
-                LOG_WARN(csd::kConnectivityServiceTag,
-                         logf("Backend unreachable", {{"endpoint", endpoint}, {"status", status}, {"error", error}}));
-            else
-                LOG_DEBUG(csd::kConnectivityServiceTag,
-                          logf("Health probe failed", {{"endpoint", endpoint}, {"status", status}, {"error", error}}));
-            // A degraded backend (503) still says how often to ask; a dead one
-            // sends nothing and keeps the short retry.
-            hub.publish(health_topic(), QVariant::fromValue(payload),
-                        std::chrono::milliseconds(std::max<qint64>(csd::kConnectivityFailedTtlMs, hint_ms)));
-        }
-    });
+    auto& logger = Logger::instance();
+    const QString state_key = QStringLiteral("backend|") + endpoint;
+    if (ok) {
+        LogTransition was;
+        if (logger.transition_possible(0) && logger.transition(csd::kConnectivityServiceTag, state_key, 0, &was))
+            LOG_INFO(csd::kConnectivityServiceTag,
+                     logf("Backend reachable again", {{"endpoint", endpoint},
+                                                      {"outage_s", was.ms_in_previous / 1000},
+                                                      {"failed_probes", was.observations_in_previous}}));
+    } else if (logger.transition(csd::kConnectivityServiceTag, state_key, 1)) {
+        LOG_WARN(csd::kConnectivityServiceTag,
+                 logf("Backend unreachable", {{"endpoint", endpoint}, {"status", status}, {"error", error}}));
+    } else {
+        LOG_DEBUG(csd::kConnectivityServiceTag,
+                  logf("Health probe failed", {{"endpoint", endpoint}, {"status", status}, {"error", error}}));
+    }
+    datahub::DataHub::instance().publish(health_topic(), reading, std::chrono::milliseconds(ttl));
 }
 
 } // namespace fincept::services
