@@ -105,9 +105,12 @@ EquityInvestmentTab::EquityInvestmentTab(QWidget* parent) : QWidget(parent), pro
     top->addWidget(new QLabel(tr("Investment watchlist")));
     starter_ = new QComboBox;
     starter_->setObjectName("investmentStarterSymbol");
+    starter_->setPlaceholderText(tr("Select ticker"));
     starter_->addItems({"BWXT", "GEV", "OKLO", "SMR"});
     top->addWidget(starter_);
     auto* open = button(top, tr("Research"), "investmentOpenSymbol");
+    open->setEnabled(starter_->currentIndex() >= 0);
+    connect(starter_, &QComboBox::currentIndexChanged, open, [open](int index) { open->setEnabled(index >= 0); });
     connect(open, &QPushButton::clicked, this, [this] { emit research_requested(starter_->currentText()); });
     auto* create = button(top, tr("Add starter watchlist"), "investmentAddWatchlist");
     connect(create, &QPushButton::clicked, this, &EquityInvestmentTab::create_watchlist);
@@ -371,6 +374,8 @@ void EquityInvestmentTab::changed(bool calculate) {
     }
 }
 void EquityInvestmentTab::set_symbol(const QString& symbol) {
+    // An issuer outside the starter list must not appear to be one of its members.
+    starter_->setCurrentIndex(starter_->findText(symbol));
     if (symbol == symbol_)
         return;
     remember();
@@ -408,9 +413,6 @@ void EquityInvestmentTab::set_symbol(const QString& symbol) {
     method_->clear();
     filling_ = false;
     source_->setText(tr("SEC EDGAR · %1 · reading saved filings").arg(symbol_));
-    auto i = starter_->findText(symbol);
-    if (i >= 0)
-        starter_->setCurrentIndex(i);
     request("view");
 }
 

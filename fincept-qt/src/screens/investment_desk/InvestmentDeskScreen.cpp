@@ -12,6 +12,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QJsonDocument>
 #include <QLineEdit>
@@ -19,6 +20,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTimer>
 #include <QUuid>
@@ -180,9 +182,15 @@ bool InvestmentDeskScreen::open_section(const QString& section, const QString& f
     if (index < 0)
         return false;
     if (!focus.trimmed().isEmpty() && index == 1) {
+        // A link supplies only an identifier, even when reopening the same contract.
+        // Discard any in-flight quote or preview belonging to the prior ticket.
+        ++context_generation_;
         disarm();
+        reveal_power_->setChecked(false);
         symbol_->setCurrentText(focus.trimmed().toUpper());
-        clear_ticket();
+        limit_->setValue(0);
+        quantity_->setValue(1);
+        side_->setCurrentIndex(0);
         symbol_->setFocus();
     }
     if (pages_->currentIndex() != index)

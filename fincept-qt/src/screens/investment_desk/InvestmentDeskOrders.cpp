@@ -112,8 +112,9 @@ QWidget* InvestmentDeskScreen::order_page() {
     quantity_->setRange(1, 1000000);
     ticket->addWidget(quantity_);
     ticket->addWidget(desk::label(tr("Limit / unit"), p));
-    limit_ = usd(p, "deskLimit", 2.00, 10000000);
+    limit_ = usd(p, "deskLimit", 0, 10000000);
     limit_->setMinimum(0);
+    limit_->setValue(0);
     limit_->setSpecialValueText(tr("Enter limit"));
     ticket->addWidget(limit_);
     preview_order_ = desk::button(tr("Preview limit order"), "deskPreview", p);
@@ -218,6 +219,10 @@ QWidget* InvestmentDeskScreen::order_page() {
     connect(symbol_, &QComboBox::currentTextChanged, this, [this] {
         clear_ticket();
         reviewed_quote_ = false;
+        reviewed_market_ = {};
+        limit_->setValue(0);
+        quantity_->setValue(1);
+        side_->setCurrentIndex(0);
         quote_state_->setText(tr("Request a quote for this instrument."));
         update_controls();
     });

@@ -61,10 +61,10 @@ class EquityResearchScreen : public QWidget, public IStatefulScreen, public IGro
     void on_group_symbol_changed(const SymbolRef& ref) override;
     SymbolRef current_symbol() const override;
 
-    /// ISectionLinked — a tab by its key (overview financials filings analysis technicals peers news
+    /// ISectionLinked — a tab by its key (overview thesis financials filings analysis technicals peers news
     /// sentiment valuation dividends earnings options analyst ownership; also "tab:<key>"), and
     /// "financials/<part>" (overview | income | balance | cashflow | ratios | peers; or the part as
-    /// focus). The tab's own switch: it loads the symbol on screen as a click would.
+    /// focus). On the thesis tab, focus is the exact issuer ticker supplied by a linked screen.
     bool open_section(const QString& section, const QString& focus) override;
 
   protected:

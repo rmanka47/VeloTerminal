@@ -711,7 +711,9 @@ void EquityResearchScreen::load_symbol(const QString& requested, bool publish_to
     // form: no doomed fetch first, and no new lookup when a linked panel echoes the bare form.
     QString symbol = requested;
     QString resolved_from;
-    if (const auto it = resolved_aliases_.constFind(requested); it != resolved_aliases_.constEnd()) {
+    // A quote provider's guessed exchange suffix must never change the issuer of an SEC thesis.
+    const bool filing = tab_widget_->currentWidget() == tab_page("thesis");
+    if (const auto it = resolved_aliases_.constFind(requested); !filing && it != resolved_aliases_.constEnd()) {
         resolved_from = requested;
         symbol = it.value();
     }
@@ -721,7 +723,7 @@ void EquityResearchScreen::load_symbol(const QString& requested, bool publish_to
     last_price_ = 0.0; // stale until the new symbol's quote arrives
 
     ++load_seq_; // any lookup still running belongs to the previous entry
-    resolve_allowed_ = allow_resolve;
+    resolve_allowed_ = allow_resolve && !filing;
     resolve_tried_for_.clear();
     symbol_not_found_ = false;
     resolved_from_ = resolved_from;
@@ -785,7 +787,8 @@ void EquityResearchScreen::on_load_failed(const services::equity::LoadFailure& f
     // Resolve what the user typed: once per load, never for a resolved reload, never once a
     // quote proved the symbol exists, and never for a transport failure (the lookup would
     // fail the same way).
-    if (!resolve_allowed_ || resolve_tried_for_ == current_symbol_ || have_quote)
+    if (!resolve_allowed_ || resolve_tried_for_ == current_symbol_ || have_quote ||
+        tab_widget_->currentWidget() == tab_page("thesis"))
         return;
     if (f.leg != QLatin1String("Quote") && f.leg != QLatin1String("Info") && f.leg != QLatin1String("Historical"))
         return;
@@ -811,7 +814,7 @@ void EquityResearchScreen::start_resolve(const QString& query) {
             if (seq != self->load_seq_ || self->current_symbol_ != query)
                 return;
             self->update_hint();
-            if (!ok)
+            if (!ok || self->tab_widget_->currentWidget() == self->tab_page("thesis"))
                 return; // the lookup itself failed: keep the load error that is showing
             if (self->last_quote_.symbol == query)
                 return; // a quote for the typed symbol arrived meanwhile — it exists as typed
@@ -1454,6 +1457,15 @@ bool EquityResearchScreen::open_section(const QString& section, const QString& f
     if (!page || !tab_widget_)
         return false;
     tab_widget_->setCurrentWidget(page); // currentChanged -> on_tab_changed: as a click
+    // Watchlist, Screener and the order desk pass the selected ticker as focus.
+    // Changing the tab alone leaves the previous company's filing on screen.
+    if (key == QLatin1String("thesis") && !focus.trimmed().isEmpty()) {
+        const QString ticker = focus.trimmed().toUpper();
+        if (ticker != current_symbol_)
+            load_symbol(ticker, /*publish_to_group=*/false, /*allow_resolve=*/false);
+        else
+            activate_tab(page);
+    }
     if (!part.isEmpty() && financials_tab_)
         financials_tab_->show_section(part);
     return true;

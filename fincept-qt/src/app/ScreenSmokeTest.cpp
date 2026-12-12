@@ -3,13 +3,19 @@
 #include "app/DockScreenRouter.h"
 #include "auth/InactivityGuard.h"
 #include "core/logging/Logger.h"
+#include "screens/common/ISectionLinked.h"
 
+#include <QComboBox>
 #include <QCoreApplication>
+#include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QEvent>
 #include <QEventLoop>
+#include <QLabel>
+#include <QLineEdit>
 #include <QPixmap>
 #include <QPointer>
+#include <QSpinBox>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -119,6 +125,44 @@ int wait_for_construction(DockScreenRouter* router, const QString& id) {
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     return static_cast<int>(t.elapsed());
 }
+
+// Optional, because this changes the active symbol. Run with a blank test profile.
+// Exercise the same ISectionLinked dispatch used by the Watchlist, Screener and desk.
+bool check_desk_link(QWidget* screen, const QString& id) {
+    auto* link = dynamic_cast<screens::ISectionLinked*>(screen);
+    if (!link)
+        return false;
+    if (id == "equity_research") {
+        for (const auto& ticker : {QStringLiteral("GEV"), QStringLiteral("SMR"), QStringLiteral("BWXT")}) {
+            if (!link->open_section("thesis", ticker.toLower()))
+                return false;
+            auto* header = screen->findChild<QLabel*>("erSymbol");
+            auto* selector = screen->findChild<QComboBox*>("investmentStarterSymbol");
+            if (!header || header->text() != ticker || !selector || selector->currentText() != ticker)
+                return false;
+        }
+        return true;
+    }
+    if (id == "options_flow") {
+        if (!link->open_section("chain", "BWXT"))
+            return false;
+        auto* header = screen->findChild<QLineEdit*>("marketDataSymbol");
+        return header && header->text() == "BWXT";
+    }
+    const auto contract = QStringLiteral("SPY270115C00600000");
+    if (!link->open_section("paper_order", contract))
+        return false;
+    auto* mode = screen->findChild<QComboBox*>("deskMode");
+    auto* ticket = screen->findChild<QComboBox*>("deskSymbol");
+    auto* limit = screen->findChild<QDoubleSpinBox*>("deskLimit");
+    auto* quantity = screen->findChild<QSpinBox*>("deskQuantity");
+    if (!mode || mode->currentData().toString() != "PAPER" || !ticket || ticket->currentText() != contract ||
+        !limit || limit->value() != 0 || !quantity)
+        return false;
+    limit->setValue(1.85);
+    quantity->setValue(5);
+    return link->open_section("paper_order", contract) && limit->value() == 0 && quantity->value() == 1;
+}
 } // namespace
 
 int run_screen_smoke_test(DockScreenRouter* router) {
@@ -192,6 +236,14 @@ int run_screen_smoke_test(DockScreenRouter* router) {
                          kConstructDeadlineMs);
             std::fflush(stderr);
             continue;
+        }
+
+        if (qEnvironmentVariableIntValue("VELO_SMOKE_DESK_LINKS") == 1 &&
+            (id == "equity_research" || id == "options_flow" || id == "investment_desk")) {
+            const bool ok = check_desk_link(router->screen_widget(id), id);
+            std::fprintf(stderr, "[DeskLink] %s %s\n", qUtf8Printable(id), ok ? "PASS" : "FAIL");
+            if (!ok)
+                return 4;
         }
 
         if (timing) {
