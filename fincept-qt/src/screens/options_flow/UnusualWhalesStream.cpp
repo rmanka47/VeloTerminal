@@ -1,6 +1,7 @@
 #include "screens/options_flow/UnusualWhalesStream.h"
 
 #include "services/quant_data/QuantDataClient.h"
+#include "services/unusual_whales/MarketDataSnapshot.h"
 #include "services/unusual_whales/StreamProtocol.h"
 #include "storage/secure/SecureStorage.h"
 
@@ -145,6 +146,7 @@ void UnusualWhalesStream::finish(const QString& message) {
     pending_.clear();
     active_channel_.clear();
     status_->setText(message);
+    emit session_ended();
     update_controls();
 }
 void UnusualWhalesStream::stop() {
@@ -228,6 +230,12 @@ void UnusualWhalesStream::start() {
 
 void UnusualWhalesStream::append_event(const QJsonValue& payload) {
     ++received_;
+    received_time_ = QDateTime::currentDateTimeUtc();
+    // A channel without a source clock has unverified observation age.
+    const auto item = payload.toObject();
+    observed_time_ = marketdesk::instant(item.value("executed_at"));
+    if (!observed_time_.isValid())
+        observed_time_ = marketdesk::instant(item.value("created_at"));
     // Keep a short, bounded visual tail even on the all-market options tape.
     if (pending_.size() >= 40) {
         pending_.removeFirst();
@@ -282,6 +290,7 @@ void UnusualWhalesStream::flush_events() {
     pending_.clear();
     if (follow)
         feed_->setCurrentItem(feed_->topLevelItem(0));
+    emit latest_event(observed_time_, received_time_);
     count_->setText(tr("%1 events received · %2 recent rows retained · %3 skipped during bursts")
                         .arg(received_)
                         .arg(feed_->topLevelItemCount())

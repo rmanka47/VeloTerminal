@@ -30,6 +30,7 @@ struct SymbolResolution;
 
 namespace fincept::screens {
 
+class EquityInvestmentTab;
 class EquityOverviewTab;
 class EquityFinancialsTab;
 class EquityFilingsTab;
@@ -95,6 +96,7 @@ class EquityResearchScreen : public QWidget, public IStatefulScreen, public IGro
     /// Blank every quote-bar field that belongs to the previous symbol (change, volume,
     /// H/L, market cap, recommendation) while the new symbol's data is in flight.
     void reset_quote_bar();
+    void update_quote_provenance();
     /// `publish_to_group` = false when the symbol was translated from a linked panel's own
     /// form (see research_symbol_from_ref): echoing the yfinance form back would make e.g.
     /// Equity Trading select "RELIANCE.NS" as a broker symbol.
@@ -150,6 +152,7 @@ class EquityResearchScreen : public QWidget, public IStatefulScreen, public IGro
 
     QLabel* sym_label_ = nullptr;
     QLabel* price_label_ = nullptr;
+    QLabel* quote_provenance_ = nullptr;
     QLabel* change_label_ = nullptr;
     QLabel* vol_label_ = nullptr;
     QLabel* hl_label_ = nullptr;
@@ -157,6 +160,7 @@ class EquityResearchScreen : public QWidget, public IStatefulScreen, public IGro
     QLabel* rec_label_ = nullptr;
 
     QTabWidget* tab_widget_ = nullptr;
+    EquityInvestmentTab* investment_tab_ = nullptr;
     EquityOverviewTab* overview_tab_ = nullptr;
     EquityFinancialsTab* financials_tab_ = nullptr;
     EquityFilingsTab* filings_tab_ = nullptr;

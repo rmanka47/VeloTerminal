@@ -181,8 +181,8 @@ void PendingOrdersPanel::build_ui() {
     kill_btn_->setObjectName("acKillSwitch");
     kill_btn_->setProperty("fincept_agent_risk", "order");
     kill_btn_->setCursor(Qt::PointingHandCursor);
-    kill_btn_->setToolTip(tr("Cancel every open order and square off every open position on all LIVE accounts"));
-    kill_btn_->setAccessibleName(tr("Kill switch: cancel all orders and square off all positions on live accounts"));
+    kill_btn_->setToolTip(tr("Disarm live tickets and cancel working orders on all LIVE accounts. Open positions remain exposed."));
+    kill_btn_->setAccessibleName(tr("Kill switch, cancel working orders on live accounts and leave positions open"));
     hlay->addWidget(kill_btn_);
 
     root->addWidget(header);
@@ -798,7 +798,7 @@ bool PendingOrdersPanel::confirm_and_run_kill_switch(QWidget* parent) {
     const QStringList targets = ac.kill_switch_target_labels();
     if (targets.isEmpty()) {
         QMessageBox::information(parent, tr("Kill Switch"),
-                                 tr("There is no active LIVE account — nothing to cancel or square off.\n\n"
+                                 tr("There is no active LIVE account — nothing to cancel.\n\n"
                                     "Paper accounts are not touched by the kill switch; use SQUARE OFF ALL on the "
                                     "trading screen for those."));
         return false;
@@ -808,12 +808,11 @@ bool PendingOrdersPanel::confirm_and_run_kill_switch(QWidget* parent) {
     // the user type the word — a stray click or Enter can never fire it.
     const QString body =
         tr("KILL SWITCH — real money.\n\n"
-           "On EVERY active LIVE account below this will:\n"
-           "  1. reject every order still waiting for approval here\n"
-           "  2. cancel ALL open / pending orders at the broker\n"
-           "  3. square off ALL open positions with MARKET orders\n\n"
-           "Holdings (delivery stock already in your demat) are NOT sold. Paper accounts are skipped.\n"
-           "Algo deployments and agents are NOT stopped by this — pause them separately.\n\n"
+           "Disarm Investment Desk and stop live algo deployments. On every active LIVE account below, "
+           "reject orders still in the approval queue and request cancellation of ALL working orders, "
+           "including protective orders.\n\n"
+           "Positions remain open and exposed. Verify cancellations and positions at the broker, including "
+           "any order already in transit. Paper accounts are skipped.\n\n"
            "Accounts (%1):\n%2\n\n"
            "Type KILL to confirm.")
             .arg(targets.size())
@@ -845,19 +844,17 @@ bool PendingOrdersPanel::confirm_and_run_kill_switch(QWidget* parent) {
                     continue;
                 }
                 all_ok = all_ok && r.ok();
-                QString line = tr("• %1 [%2] — %3: %4 orders cancelled (%5 failed), %6 positions closed (%7 failed), "
-                                  "%8 queued rejected")
+                QString line = tr("• %1 [%2] — %3 · %4 orders cancelled (%5 failed), %6 queued rejected. "
+                                  "No closing orders submitted.")
                                    .arg(r.display_name, r.broker_id, r.ok() ? tr("OK") : tr("CHECK BROKER"))
                                    .arg(r.orders_cancelled)
                                    .arg(r.orders_cancel_failed)
-                                   .arg(r.positions_closed)
-                                   .arg(r.positions_close_failed)
                                    .arg(r.queued_rejected);
                 if (!r.errors.isEmpty())
                     line += QStringLiteral("\n     ") + r.errors.join(QStringLiteral("\n     "));
                 lines << line;
             }
-            const QString text = (all_ok ? tr("Kill switch finished. Every live account reported success.\n\n")
+            const QString text = (all_ok ? tr("Cancellation requests completed. Positions remain open. Verify at the broker.\n\n")
                                          : tr("Kill switch finished WITH ERRORS. Verify the accounts marked "
                                               "CHECK BROKER in the broker's own terminal now.\n\n")) +
                                  lines.join(QStringLiteral("\n"));

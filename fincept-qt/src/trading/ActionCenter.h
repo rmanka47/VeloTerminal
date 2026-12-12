@@ -163,9 +163,8 @@ class ActionCenter : public QObject {
 
     // ── Kill switch ─────────────────────────────────────────────────────────
     // For every active LIVE account: reject its queued (unapproved) orders, then
-    // cancel all open broker orders, then square off all open positions, using
-    // the existing per-broker cancel_all_orders / close_all_positions paths.
-    // Holdings (delivery stock already in the demat) are not sold. Paper accounts
+    // disarm the reviewed ticket and cancel all working broker orders.
+    // Existing positions remain exposed until explicitly closed. Paper accounts
     // are listed as skipped. Runs on the order executor; the per-account outcome
     // arrives via kill_switch_finished on the GUI thread. Returns false (and does
     // nothing) when a kill switch is already running.
@@ -236,6 +235,7 @@ class ActionCenter : public QObject {
     void order_approved(const QString& pending_id, const QString& broker_order_id);
     void order_rejected(const QString& pending_id, const QString& reason);
     void stats_updated(const QString& account_id);
+    void kill_switch_started();
     void kill_switch_finished(const QVector<fincept::trading::ActionCenter::KillSwitchAccountResult>& results);
     void one_click_changed(const QString& account_id, bool enabled);
 

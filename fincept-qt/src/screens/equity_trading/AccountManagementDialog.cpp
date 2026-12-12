@@ -391,7 +391,7 @@ void AccountManagementDialog::setup_ui() {
     right_col->addWidget(right_stack_, 1);
 
     auto* approval_row = new QHBoxLayout;
-    approval_caption_ = new QLabel(tr("Order Approval:"));
+    approval_caption_ = new QLabel(tr("Paper order approval"));
     approval_caption_->setObjectName("fieldLabel");
     approval_row->addWidget(approval_caption_);
     approval_mode_combo_ = new QComboBox;
@@ -403,17 +403,7 @@ void AccountManagementDialog::setup_ui() {
     approval_row->addWidget(approval_mode_combo_, 1);
     right_col->addLayout(approval_row);
 
-    // One-click trading: OFF by default. While off, every LIVE order from the
-    // order ticket shows the confirmation dialog. Opting in is per account and
-    // itself confirmed.
-    one_click_cb_ = new QCheckBox(tr("One-click trading"));
-    one_click_cb_->setEnabled(false);
-    one_click_cb_->setAccessibleName(tr("One-click trading for the selected account"));
-    one_click_cb_->setProperty("fincept_agent_risk", "account");
-    right_col->addWidget(one_click_cb_);
-    connect(one_click_cb_, &QCheckBox::toggled, this, &AccountManagementDialog::on_one_click_toggled);
-
-    // Warn in place whenever orders on this account can leave with no confirmation.
+    // Live risk and explicit confirmation belong to the reviewed order ticket.
     approval_warning_ = new QLabel;
     approval_warning_->setWordWrap(true);
     approval_warning_->setStyleSheet(QString("color:%1;font-size:" + fincept::ui::fonts::px(-4) + "px;font-weight:700;").arg(colors::NEGATIVE()));
@@ -421,7 +411,7 @@ void AccountManagementDialog::setup_ui() {
     right_col->addWidget(approval_warning_);
 
     risk_limits_btn_ = new QPushButton(tr("RISK LIMITS…"));
-    risk_limits_btn_->setToolTip(tr("Pre-trade limits applied to every order path (ticket, MCP, workflows, algos)"));
+    risk_limits_btn_->setToolTip(tr("Limits for the Equity Trading ticket and paper workflows. Investment Desk has its own limits."));
     risk_limits_btn_->setCursor(Qt::PointingHandCursor);
     connect(risk_limits_btn_, &QPushButton::clicked, this, &AccountManagementDialog::open_risk_limits_dialog);
     right_col->addWidget(risk_limits_btn_, 0, Qt::AlignLeft);
@@ -438,70 +428,13 @@ void AccountManagementDialog::setup_ui() {
     root->addLayout(right_col, 2);
 }
 
-// LIVE orders from the ticket are confirmed unless the account opted into
-// one-click trading. Say so where the setting is whenever that is the case.
 void AccountManagementDialog::update_approval_warning() {
-    if (!approval_warning_ || !approval_mode_combo_)
-        return;
-    if (selected_account_id_.isEmpty()) {
-        approval_warning_->setVisible(false);
-        return;
-    }
     const auto account = AccountManager::instance().get_account(selected_account_id_);
-    const bool is_live = account.trading_mode == QLatin1String("live");
-    const bool is_auto = approval_mode_combo_->currentData().toString() == QLatin1String("auto");
-    const bool one_click = one_click_cb_ && one_click_cb_->isChecked();
-    if (is_live && is_auto && one_click) {
-        approval_warning_->setText(tr("\xe2\x9a\xa0  LIVE + One-click: BUY / SELL on the order ticket sends a real "
-                                      "order immediately, with no confirmation dialog."));
-        approval_warning_->setVisible(true);
-    } else {
-        approval_warning_->setVisible(false);
-    }
-}
-
-void AccountManagementDialog::refresh_one_click() {
-    if (!one_click_cb_)
-        return;
-    QSignalBlocker blk(one_click_cb_);
-    if (selected_account_id_.isEmpty()) {
-        one_click_cb_->setChecked(false);
-        one_click_cb_->setEnabled(false);
-        one_click_cb_->setText(tr("One-click trading"));
-        return;
-    }
-    const auto account = AccountManager::instance().get_account(selected_account_id_);
-    const QString name = account.display_name.isEmpty() ? selected_account_id_ : account.display_name;
-    one_click_cb_->setText(tr("One-click trading for %1 — skip the confirmation dialog for LIVE orders from the "
-                              "order ticket")
-                               .arg(name));
-    one_click_cb_->setChecked(ActionCenter::instance().one_click_enabled(selected_account_id_));
-    one_click_cb_->setEnabled(true);
-}
-
-void AccountManagementDialog::on_one_click_toggled(bool on) {
-    if (selected_account_id_.isEmpty())
-        return;
-    if (on) {
-        const auto account = AccountManager::instance().get_account(selected_account_id_);
-        const QString name = account.display_name.isEmpty() ? selected_account_id_ : account.display_name;
-        const auto ans = QMessageBox::warning(
-            this, tr("Enable One-click Trading"),
-            tr("Enable one-click trading for %1?\n\n"
-               "LIVE orders placed from the order ticket on this account will be sent to the broker IMMEDIATELY "
-               "when you press BUY / SELL — the order confirmation dialog (with the margin and fat-finger checks) "
-               "will no longer be shown.\n\n"
-               "Orders from AI agents, MCP tools, workflows and algos are not affected.")
-                .arg(name),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if (ans != QMessageBox::Yes) {
-            QSignalBlocker blk(one_click_cb_);
-            one_click_cb_->setChecked(false);
-            return;
-        }
-    }
-    ActionCenter::instance().set_one_click_enabled(selected_account_id_, on);
-    update_approval_warning();
+    approval_warning_->setText(tr("New live orders require Investment Desk > Order and risk, a verified account, "
+                                  "fresh risk review and explicit confirmation. Broker cancellations remain available."));
+    const bool live = account.trading_mode == QLatin1String("live");
+    approval_warning_->setVisible(live && !selected_account_id_.isEmpty());
+    approval_mode_combo_->setEnabled(!live && !selected_account_id_.isEmpty());
 }
 
 void AccountManagementDialog::open_risk_limits_dialog() {
@@ -516,8 +449,8 @@ void AccountManagementDialog::open_risk_limits_dialog() {
     QDialog dlg(this);
     dlg.setWindowTitle(tr("Pre-trade Risk Limits"));
     auto* form = new QFormLayout(&dlg);
-    auto* intro = new QLabel(tr("Checked on every order path — order ticket, broadcasts, approvals, MCP tools, "
-                                "workflows, algos. 0 / empty = no limit. Orders that only reduce an open position "
+    auto* intro = new QLabel(tr("Legacy ticket and paper controls. Set live limits separately in Investment Desk. Applies to "
+                                "legacy workflows and algos. 0 / empty = no limit. Orders that only reduce an open position "
                                 "are always allowed."));
     intro->setWordWrap(true);
     form->addRow(intro);
@@ -637,14 +570,13 @@ void AccountManagementDialog::retranslateUi() {
     if (connect_btn_)
         connect_btn_->setText(tr("CONNECT"));
     if (approval_caption_)
-        approval_caption_->setText(tr("Order Approval:"));
+        approval_caption_->setText(tr("Paper order approval"));
     if (approval_mode_combo_ && approval_mode_combo_->count() >= 2) {
         approval_mode_combo_->setItemText(0, tr("Auto — execute immediately"));
         approval_mode_combo_->setItemText(1, tr("Semi-Auto — require approval"));
     }
     if (risk_limits_btn_)
         risk_limits_btn_->setText(tr("RISK LIMITS…"));
-    refresh_one_click();
     update_approval_warning();
 
     // Per-broker form bottom buttons (built lazily — guarded). Their dynamic
@@ -693,7 +625,6 @@ void AccountManagementDialog::on_account_selected(int row) {
         if (approval_mode_combo_)
             approval_mode_combo_->setEnabled(false);
         selected_account_id_.clear();
-        refresh_one_click();
         update_approval_warning();
         return;
     }
@@ -709,7 +640,6 @@ void AccountManagementDialog::on_account_selected(int row) {
         approval_mode_combo_->setCurrentIndex(mode == OrderMode::SemiAuto ? 1 : 0);
         approval_mode_combo_->setEnabled(true);
     }
-    refresh_one_click();
     update_approval_warning();
 
     auto account = AccountManager::instance().get_account(selected_account_id_);
@@ -1176,9 +1106,28 @@ void AccountManagementDialog::on_connect_account() {
                     existing[it.key()] = it.value();
                 if (!existing.isEmpty())
                     creds.additional_data = QJsonDocument(existing).toJson(QJsonDocument::Compact);
+                // Alpaca authenticates a specific venue. Its marker is a literal
+                // "paper" / "live" string, not a JSON document.
+                if (creds.broker_id == "alpaca")
+                    creds.additional_data = result.additional_data;
 
-                AccountManager::instance().save_credentials(account_id, creds);
-                AccountManager::instance().set_connection_state(account_id, ConnectionState::Connected);
+                auto& manager = AccountManager::instance();
+                manager.save_credentials(account_id, creds);
+                if (creds.broker_id == "alpaca") {
+                    QString error;
+                    const auto saved = manager.load_credentials(account_id, &error);
+                    if (!error.isEmpty() || saved.additional_data != result.additional_data ||
+                        saved.api_key != api_key_val || saved.api_secret != api_secret_val) {
+                        const QString message = tr("Could not verify the saved Alpaca account. Reconnect before trading.");
+                        manager.set_connection_state(account_id, ConnectionState::Error, message);
+                        if (self) {
+                            self->form_status_->setText(message);
+                            self->connect_btn_->setEnabled(true);
+                        }
+                        return;
+                    }
+                }
+                manager.set_connection_state(account_id, ConnectionState::Connected);
 
                 // Emit signal so EquityTradingScreen starts the data stream, even if the
                 // dialog has been closed in the meantime.
@@ -1186,7 +1135,8 @@ void AccountManagementDialog::on_connect_account() {
                     emit self->credentials_saved(account_id);
                     self->form_status_->setText(
                         self->tr("Connected as %1")
-                            .arg(creds.user_id.isEmpty() ? creds.api_key.left(8) + "..." : creds.user_id));
+                            .arg(creds.broker_id == "alpaca" ? "Alpaca " + creds.additional_data.toUpper() :
+                                 creds.user_id.isEmpty() ? tr("verified account") : creds.user_id));
                     self->form_status_->setStyleSheet(QString("color: %1;").arg(colors::POSITIVE()));
                     self->connect_btn_->setEnabled(true);
                 }

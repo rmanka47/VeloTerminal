@@ -104,44 +104,33 @@ QMap<QString, QString> AlpacaBroker::auth_headers(const BrokerCredentials& creds
 }
 
 // exchange_token: validate credentials by hitting /v2/account.
-// Auto-detects environment from key prefix: AK* = live, PK* = paper.
-// auth_code from UI combo is used as a hint but key prefix wins.
+// Bind the account check to its issuing environment. A failure never retries on the opposite host.
 TokenExchangeResponse AlpacaBroker::exchange_token(const QString& api_key, const QString& api_secret,
                                                    const QString& auth_code) {
-    // Key prefix detection: AK = live key, PK = paper key
-    QString env;
-    if (api_key.startsWith("AK", Qt::CaseInsensitive))
-        env = "live";
-    else if (api_key.startsWith("PK", Qt::CaseInsensitive))
-        env = "paper";
-    else
-        env = (auth_code == "live") ? "live" : "paper"; // fallback to UI selection
-
-    QMap<QString, QString> headers = {
-        {"APCA-API-KEY-ID", api_key}, {"APCA-API-SECRET-KEY", api_secret}, {"Accept", "application/json"}};
-
-    auto try_env = [&](const QString& e) -> TokenExchangeResponse {
-        const QString base = (e == "live") ? "https://api.alpaca.markets" : "https://paper-api.alpaca.markets";
-        auto resp = BrokerHttp::instance().get(base + "/v2/account", headers);
-        TokenExchangeResponse r;
-        if (!resp.success) {
-            r.error = resp.error.isEmpty() ? resp.raw_body : resp.error;
-            return r;
-        }
-        r.success = true;
-        r.access_token = api_secret;
-        r.user_id = resp.json.value("account_number").toString();
-        r.additional_data = e;
-        return r;
-    };
-
-    auto result = try_env(env);
-    if (!result.success) {
-        // Try opposite env as fallback
-        const QString other = (env == "live") ? "paper" : "live";
-        LOG_INFO("AlpacaBroker", QString("Auth failed on %1, trying %2").arg(env, other));
-        result = try_env(other);
+    const bool live_key = api_key.startsWith("AK", Qt::CaseInsensitive);
+    const bool paper_key = api_key.startsWith("PK", Qt::CaseInsensitive);
+    if ((!live_key && !paper_key) ||
+        ((auth_code == "live" || auth_code == "paper") && (auth_code == "live") != live_key)) {
+        TokenExchangeResponse refused;
+        refused.error = QStringLiteral("Select the environment that issued this Alpaca trading key.");
+        return refused;
     }
+    const auto env = live_key ? QStringLiteral("live") : QStringLiteral("paper");
+    const QString base = live_key ? QStringLiteral("https://api.alpaca.markets")
+                                  : QStringLiteral("https://paper-api.alpaca.markets");
+    const QMap<QString, QString> headers{{"APCA-API-KEY-ID", api_key}, {"APCA-API-SECRET-KEY", api_secret},
+                                         {"Accept", "application/json"}};
+    const auto resp = BrokerHttp::instance().get(base + "/v2/account", headers);
+    TokenExchangeResponse result;
+    if (!resp.success || resp.json.value("id").toString().isEmpty()) {
+        result.error = QStringLiteral("Alpaca account verification failed in the selected environment (HTTP %1).")
+                           .arg(resp.status_code);
+        return result;
+    }
+    result.success = true;
+    result.access_token = api_secret;
+    result.user_id = resp.json.value("account_number").toString();
+    result.additional_data = env;
     return result;
 }
 

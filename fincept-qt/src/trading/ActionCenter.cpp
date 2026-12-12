@@ -289,14 +289,15 @@ bool ActionCenter::run_kill_switch() {
         LOG_WARN(kLog, "Kill switch already running — ignoring a second trigger");
         return false;
     }
+    emit kill_switch_started();
     LOG_AUDIT(kAcAudit, "Kill switch engaged",
               {{"scope", "every active live account"},
-               {"actions", "reject queued orders, stop live algos, cancel open orders, square off positions"}});
+               {"actions", "disarm live tickets, reject queued orders, stop live algos and cancel open orders"}});
 
     QVector<KillSwitchAccountResult> plan;
 
     // FIRST stop every LIVE algo deployment: otherwise a running strategy could
-    // re-enter seconds after its account was squared off. stop_all_live() blocks
+    // re-enter seconds after in-flight orders were cancelled. stop_all_live() blocks
     // their orders immediately (kill flag + engine-side gate) and marks them
     // stopped so they never auto-resume. Reported as rows with broker_id "algo"
     // (skipped = no broker call was made for the row itself).
@@ -306,7 +307,7 @@ bool ActionCenter::run_kill_switch() {
         r.display_name = QStringLiteral("ALGO %1 on %2").arg(s.strategy_name, s.symbol);
         r.broker_id = QStringLiteral("algo");
         r.skipped = true;
-        r.skip_reason = QStringLiteral("live algo deployment stopped before the square-off (%1%2)")
+        r.skip_reason = QStringLiteral("live algo deployment stopped before cancellation (%1%2)")
                             .arg(s.note, s.db_marked_stopped ? QString() : QStringLiteral("; DB update FAILED"));
         plan.append(r);
     }
@@ -321,9 +322,11 @@ bool ActionCenter::run_kill_switch() {
             r.skipped = true;
             r.skip_reason = QStringLiteral("paper account");
         }
-        // Unapproved queued orders go first, on this thread, for EVERY account
-        // (paper included): nothing still waiting for approval may be sent once
-        // the user has hit the kill switch.
+        // Leave paper accounts, including their review queues, untouched.
+        if (r.skipped) {
+            plan.append(r);
+            continue;
+        }
         const auto pending = get_pending_orders(a.account_id);
         for (const auto& po : pending)
             reject_order(po.id, QStringLiteral("Kill switch engaged — queued order rejected, nothing was sent"));
@@ -337,8 +340,8 @@ bool ActionCenter::run_kill_switch() {
             if (r.skipped)
                 continue;
             try {
-                // Cancel FIRST: a resting stop-loss left behind after the square-off
-                // would trigger later and open a fresh position in the other direction.
+                // Cancellation does not submit a closing order. Each exit needs
+                // its own priced, risk-reviewed instruction in the desk.
                 const auto c = UnifiedTrading::instance().cancel_all_orders(r.account_id);
                 if (c.success && c.data.has_value()) {
                     r.orders_cancelled = int(c.data->canceled_order_ids.size());
@@ -348,16 +351,6 @@ bool ActionCenter::run_kill_switch() {
                 } else {
                     r.errors << QString("cancel-all failed: %1").arg(c.error.isEmpty() ? QStringLiteral("no detail")
                                                                                         : c.error);
-                }
-                const auto p = UnifiedTrading::instance().close_all_positions(r.account_id);
-                if (p.success && p.data.has_value()) {
-                    r.positions_closed = int(p.data->closed_symbols.size());
-                    r.positions_close_failed = int(p.data->failed.size());
-                    for (const auto& f : p.data->failed)
-                        r.errors << QString("close %1: %2").arg(f.first, f.second);
-                } else {
-                    r.errors << QString("square-off failed: %1").arg(p.error.isEmpty() ? QStringLiteral("no detail")
-                                                                                       : p.error);
                 }
             } catch (const std::exception& e) {
                 r.errors << QString("unexpected error: %1 — check the broker terminal").arg(QString::fromUtf8(e.what()));

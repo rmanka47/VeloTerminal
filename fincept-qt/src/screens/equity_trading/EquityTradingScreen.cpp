@@ -8,6 +8,7 @@
 //   - EquityTradingScreen_Handlers.cpp — user-action handlers
 //   - EquityTradingScreen_Holdings.cpp — broker→portfolio holdings import
 //   - EquityWorkspace / EquityCommandBar / EquityStyle — layout, bar, sheet
+#include "core/events/EventBus.h"
 #include "screens/equity_trading/EquityTradingScreen.h"
 
 #include "core/logging/Logger.h"
@@ -669,6 +670,8 @@ void EquityTradingScreen::setup_command_bar() {
                      tr("Sell the selected symbol: the order ticket on the sell side (S)"), Role::Normal, 100);
     acts->add_action(QStringLiteral("ticket"), tr("TICKET"), QStringLiteral("T"),
                      tr("Order ticket: show it and focus the quantity (T)"), Role::Normal, 95);
+    acts->add_action(QStringLiteral("risk_review"), tr("US ORDER REVIEW"), {},
+                     tr("Open the single-leg US equity and options ticket"), Role::Normal, 70);
     acts->add_separator(92);
     accounts_btn_ = acts->add_action(QStringLiteral("accounts"), tr("ACCOUNTS"), QStringLiteral("A"),
                                      tr("Manage broker accounts (A)"), Role::Normal, 90);
@@ -745,6 +748,9 @@ void EquityTradingScreen::on_bar_action(const QString& id) {
     } else if (id == QLatin1String("ticket")) {
         workspace_->reveal_ticket();
         order_entry_->focus_quantity();
+    } else if (id == QLatin1String("risk_review")) {
+        EventBus::instance().publish("nav.switch_screen", {{"screen_id", "investment_desk"}, {"section", "orders"},
+                                                           {"focus", current_symbol().symbol}});
     } else if (id == QLatin1String("accounts")) {
         on_accounts_clicked();
     }

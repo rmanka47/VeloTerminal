@@ -2,6 +2,7 @@
 #include "services/quant_data/QuantDataAnalytics.h"
 #include "services/quant_data/QuantDataClient.h"
 #include "services/quant_data/QuantDataFlow.h"
+#include "services/unusual_whales/MarketDataSnapshot.h"
 #include "services/unusual_whales/UnusualWhalesAccountActions.h"
 #include "storage/secure/SecureStorage.h"
 
@@ -93,6 +94,69 @@ class TestQuantDataClient : public QObject {
         QCOMPARE(success.size(), 0);
     }
 
+    void connection_checks_preserve_quote_clocks_and_freshness() {
+        using namespace marketdesk;
+        const auto now = instant("2026-01-14T15:00:00Z");
+        for (auto f : {Feature::Flow, Feature::Chain, Feature::Gamma}) {
+            auto sample = inspect(f, "SPY", fixture(f, "SPY"), now, true);
+            QCOMPARE(sample.check, QString("UNVERIFIED"));
+            QVERIFY(!sample.rows.isEmpty());
+            QCOMPARE(freshness(true, sample.latest, now, true), QString("SAMPLE"));
+            auto endpoint_empty = inspect(f, "SPY", {{"data", QJsonArray{}}}, now, false);
+            QCOMPARE(endpoint_empty.check, QString("UNVERIFIED"));
+            QCOMPARE(inspect(f, "SPY", {}, now, false).check, QString("FAIL"));
+        }
+        auto chain = fixture(Feature::Chain, "SPY")["data"].toArray()[0].toObject();
+        chain.remove("quote_timestamp");
+        chain["last_tape_time"] = "2026-01-14T15:00:00Z";
+        auto inspect_chain = [&] { return inspect(Feature::Chain, "SPY", {{"data", QJsonArray{chain}}}, now, false); };
+        auto snapshot = inspect_chain();
+        QCOMPARE(snapshot.check, QString("PASS"));
+        QVERIFY(snapshot.any_unstamped && !snapshot.latest.isValid());
+        QCOMPARE(freshness(false, snapshot.latest, now, true), QString("STALE"));
+        chain["quote_timestamp"] = "2026-01-14T09:59:58-05:00";
+        snapshot = inspect_chain();
+        QCOMPARE(freshness(false, snapshot.latest, now, true), QString("LIVE"));
+        QCOMPARE(freshness(false, snapshot.latest, now, false), QString("DELAYED"));
+        QCOMPARE(freshness(false, snapshot.latest, now.addSecs(61), true), QString("STALE"));
+        chain["quote_timestamp"] = "2026-01-14T15:01:00Z";
+        QVERIFY(inspect_chain().any_unstamped);
+        QVERIFY(!instant("2026-01-14T09:55:00").isValid());
+        chain["nbbo_bid"] = 8.0;
+        QCOMPARE(inspect_chain().check, QString("FAIL"));
+        chain.remove("nbbo_bid");
+        QCOMPARE(inspect_chain().check, QString("FAIL"));
+        chain["nbbo_bid"] = 1.1;
+        chain["option_symbol"] = "QQQ260116C00100000";
+        QCOMPARE(inspect_chain().check, QString("FAIL"));
+    }
+
+    void rate_limit_shared_across_views_and_token_replacement() {
+        RecordingNetwork net;
+        QuantDataClient a(net), b(net);
+        QVERIFY(a.save_api_key("fixture-throttle").is_ok());
+        QSignalSpy failed(&b, &QuantDataClient::request_failed);
+        auto url = QUrl("https://api.unusualwhales.com/api/stock/SPY/option-contracts");
+        a.fetch_research(url);
+        QCOMPARE(net.calls, 1);
+        net.reply->set_retry_after("120");
+        net.reply->complete(429, R"({"error":"quota"})");
+        QCOMPARE(a.last_http_status(), 429);
+        b.fetch_research(url);
+        QCOMPARE(b.last_http_status(), 429);
+        QCOMPARE(net.calls, 1);
+        QCOMPARE(failed.size(), 1);
+        QVERIFY(failed.first().first().toString().contains("Retry after"));
+        QVERIFY(b.save_api_key("fixture-other-permissions").is_ok());
+        b.fetch_research(url);
+        QCOMPARE(net.calls, 2);
+        net.reply->complete(403, "{}");
+        QCOMPARE(b.last_http_status(), 403);
+        b.fetch_research(url);
+        net.reply->complete(401, "{}");
+        QCOMPARE(b.last_http_status(), 401);
+    }
+
     void authenticated_analytics_and_request_isolation() {
         RecordingNetwork network;
         QuantDataClient client(network);
@@ -146,7 +210,7 @@ class TestQuantDataClient : public QObject {
         using namespace quantdata;
         RecordingNetwork network;
         QuantDataClient client(network);
-        QVERIFY(client.save_api_key("fixture-only").is_ok());
+        QVERIFY(client.save_api_key("fixture-exposure-pages").is_ok());
         QSignalSpy failure(&client, &QuantDataClient::request_failed);
         QSignalSpy analytics(&client, &QuantDataClient::analytics_received);
         const AnalyticsQuery query{"SPY", QDate(2026, 5, 13), {}};

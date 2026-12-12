@@ -16,6 +16,9 @@
     <binary>VeloTerminal</binary>
   </provides>
   <releases>
+    <release version="5.1.0" date="2026-12-12">
+      <description><p>Company thesis and valuation, SPY options replay, market data connection checks and order risk review.</p></description>
+    </release>
     <release version="5.0.0" date="2026-12-05">
       <description><p>Research energy inventories, dated tanker activity and market responses in the new Energy Intelligence workspace.</p></description>
     </release>

@@ -1,5 +1,6 @@
 #include "screens/fno/FnoScreen.h"
 
+#include "core/events/EventBus.h"
 #include "core/logging/Logger.h"
 #include "core/session/ScreenStateManager.h"
 #include "screens/common/CommandRows.h"
@@ -296,6 +297,12 @@ QWidget* FnoScreen::build_tab_bar() {
         tab_btns_.append(btn);
     }
     lay->addStretch(1);
+    auto* replay = new QPushButton(tr("SPY replay"), bar);
+    replay->setObjectName("fnoSpyReplay");
+    connect(replay, &QPushButton::clicked, this, [] {
+        EventBus::instance().publish("nav.switch_screen", {{"screen_id", "investment_desk"}, {"section", "replay"}});
+    });
+    lay->addWidget(replay);
     return bar;
 }
 

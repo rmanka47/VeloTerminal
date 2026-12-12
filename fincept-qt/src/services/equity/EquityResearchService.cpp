@@ -1192,6 +1192,9 @@ QuoteData EquityResearchService::parse_quote(const QJsonObject& o) const {
     q.volume = o["volume"].toDouble();
     q.exchange = o["exchange"].toString();
     q.timestamp = static_cast<qint64>(o["timestamp"].toDouble());
+    q.market_time = static_cast<qint64>(o["market_time"].toDouble());
+    q.market_state = o["market_state"].toString();
+    q.provider = QStringLiteral("Yahoo Finance");
     return q;
 }
 

@@ -1,0 +1,962 @@
+[
+  {
+    "symbol": "BWXT",
+    "cik": 1486957,
+    "name": "BWX Technologies, Inc.",
+    "accession": "0001486957-25-000008",
+    "form": "10-K",
+    "period": "2024-12-31",
+    "filed": "2025-02-24",
+    "received": "2026-12-10T17:46:33+00:00",
+    "document": "https://www.sec.gov/Archives/edgar/data/1486957/000148695725000008/bwxt-20241231.htm",
+    "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001486957.json",
+    "metrics": {
+      "revenue": {
+        "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+        "value": 2703654000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"
+        ],
+        "filings": [
+          "0001486957-25-000008"
+        ]
+      },
+      "cfo": {
+        "label": "Net Cash Provided by (Used in) Operating Activities",
+        "value": 408428000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+        ],
+        "filings": [
+          "0001486957-25-000008"
+        ]
+      },
+      "capex": {
+        "label": "Payments to Acquire Property, Plant, and Equipment",
+        "value": 153647000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001486957-25-000008"
+        ]
+      },
+      "cash": {
+        "label": "Cash and Cash Equivalents, at Carrying Value",
+        "value": 74109000,
+        "unit": "USD",
+        "start": null,
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CashAndCashEquivalentsAtCarryingValue"
+        ],
+        "filings": [
+          "0001486957-25-000008"
+        ]
+      },
+      "debt_current": {
+        "label": "Long-term Debt, Current Maturities",
+        "value": 12500000,
+        "unit": "USD",
+        "start": null,
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:LongTermDebtCurrent"
+        ],
+        "filings": [
+          "0001486957-25-000008"
+        ]
+      },
+      "debt_long": {
+        "label": "Long-term Debt, Excluding Current Maturities",
+        "value": 1042970000,
+        "unit": "USD",
+        "start": null,
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:LongTermDebtNoncurrent"
+        ],
+        "filings": [
+          "0001486957-25-000008"
+        ]
+      },
+      "shares": {
+        "label": "Entity Common Stock, Shares Outstanding",
+        "value": 91483708,
+        "unit": "shares",
+        "start": null,
+        "end": "2025-02-20",
+        "basis": "REPORTED",
+        "tags": [
+          "dei:EntityCommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001486957-25-000008"
+        ]
+      },
+      "fcf": {
+        "label": "Operating cash flow less capital expenditures",
+        "value": 254781000,
+        "unit": "USD",
+        "end": "2024-12-31",
+        "start": "2024-01-01",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001486957-25-000008"
+        ]
+      },
+      "debt": {
+        "label": "Reported current + noncurrent borrowings; review lease and financing disclosures",
+        "value": 1055470000,
+        "unit": "USD",
+        "end": "2024-12-31",
+        "start": null,
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:LongTermDebtCurrent",
+          "us-gaap:LongTermDebtNoncurrent"
+        ],
+        "filings": [
+          "0001486957-25-000008"
+        ]
+      },
+      "share_change": {
+        "label": "Change from prior annual filing share count",
+        "value": 0.19091026882240847,
+        "unit": "%",
+        "end": "2025-02-20",
+        "start": "2024-02-23",
+        "basis": "DERIVED",
+        "tags": [
+          "dei:EntityCommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001486957-24-000011",
+          "0001486957-25-000008"
+        ]
+      }
+    },
+    "milestones": []
+  },
+  {
+    "symbol": "BWXT",
+    "cik": 1486957,
+    "name": "BWX Technologies, Inc.",
+    "accession": "0001486957-26-000007",
+    "form": "10-K",
+    "period": "2025-12-31",
+    "filed": "2026-02-23",
+    "received": "2026-12-10T17:46:33+00:00",
+    "document": "https://www.sec.gov/Archives/edgar/data/1486957/000148695726000007/bwxt-20251231.htm",
+    "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001486957.json",
+    "metrics": {
+      "revenue": {
+        "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+        "value": 3198425000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"
+        ],
+        "filings": [
+          "0001486957-26-000007"
+        ]
+      },
+      "cfo": {
+        "label": "Net Cash Provided by (Used in) Operating Activities",
+        "value": 479848000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+        ],
+        "filings": [
+          "0001486957-26-000007"
+        ]
+      },
+      "capex": {
+        "label": "Payments to Acquire Property, Plant, and Equipment",
+        "value": 184557000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001486957-26-000007"
+        ]
+      },
+      "cash": {
+        "label": "Cash and Cash Equivalents, at Carrying Value",
+        "value": 499779000,
+        "unit": "USD",
+        "start": null,
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CashAndCashEquivalentsAtCarryingValue"
+        ],
+        "filings": [
+          "0001486957-26-000007"
+        ]
+      },
+      "debt_current": {
+        "label": "Long-term Debt, Current Maturities",
+        "value": 0,
+        "unit": "USD",
+        "start": null,
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:LongTermDebtCurrent"
+        ],
+        "filings": [
+          "0001486957-26-000007"
+        ]
+      },
+      "debt_long": {
+        "label": "Long-term Debt, Excluding Current Maturities",
+        "value": 2015983000,
+        "unit": "USD",
+        "start": null,
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:LongTermDebtNoncurrent"
+        ],
+        "filings": [
+          "0001486957-26-000007"
+        ]
+      },
+      "shares": {
+        "label": "Entity Common Stock, Shares Outstanding",
+        "value": 91445088,
+        "unit": "shares",
+        "start": null,
+        "end": "2026-02-19",
+        "basis": "REPORTED",
+        "tags": [
+          "dei:EntityCommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001486957-26-000007"
+        ]
+      },
+      "fcf": {
+        "label": "Operating cash flow less capital expenditures",
+        "value": 295291000,
+        "unit": "USD",
+        "end": "2025-12-31",
+        "start": "2025-01-01",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001486957-26-000007"
+        ]
+      },
+      "debt": {
+        "label": "Reported current + noncurrent borrowings; review lease and financing disclosures",
+        "value": 2015983000,
+        "unit": "USD",
+        "end": "2025-12-31",
+        "start": null,
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:LongTermDebtCurrent",
+          "us-gaap:LongTermDebtNoncurrent"
+        ],
+        "filings": [
+          "0001486957-26-000007"
+        ]
+      },
+      "share_change": {
+        "label": "Change from prior annual filing share count",
+        "value": -0.042215166879766564,
+        "unit": "%",
+        "end": "2026-02-19",
+        "start": "2025-02-20",
+        "basis": "DERIVED",
+        "tags": [
+          "dei:EntityCommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001486957-25-000008",
+          "0001486957-26-000007"
+        ]
+      }
+    },
+    "milestones": [
+      {
+        "project": "Kinectrics",
+        "stage": "Corporate event",
+        "note": "BWXT reports the acquisition closed May 20, 2025. Isolate its contribution from organic growth in Commercial Operations. See Note 2.",
+        "source": "https://www.sec.gov/Archives/edgar/data/1486957/000148695726000007/bwxt-20251231.htm",
+        "evidence_date": "2026-02-23",
+        "basis": "Issuer 10-K",
+        "due": ""
+      }
+    ]
+  },
+  {
+    "symbol": "GEV",
+    "cik": 1996810,
+    "name": "GE Vernova Inc.",
+    "accession": "0001996810-25-000011",
+    "form": "10-K",
+    "period": "2024-12-31",
+    "filed": "2025-02-06",
+    "received": "2026-12-10T17:46:33+00:00",
+    "document": "https://www.sec.gov/Archives/edgar/data/1996810/000199681025000011/gev-20241231.htm",
+    "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001996810.json",
+    "metrics": {
+      "revenue": {
+        "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+        "value": 34935000000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"
+        ],
+        "filings": [
+          "0001996810-25-000011"
+        ]
+      },
+      "cfo": {
+        "label": "Net Cash Provided by (Used in) Operating Activities",
+        "value": 2583000000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+        ],
+        "filings": [
+          "0001996810-25-000011"
+        ]
+      },
+      "capex": {
+        "label": "Payments to Acquire Productive Assets",
+        "value": 883000000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:PaymentsToAcquireProductiveAssets"
+        ],
+        "filings": [
+          "0001996810-25-000011"
+        ]
+      },
+      "short_borrowings": {
+        "label": "Short-term Debt",
+        "value": 60000000,
+        "unit": "USD",
+        "start": null,
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:ShortTermBorrowings"
+        ],
+        "filings": [
+          "0001996810-25-000011"
+        ]
+      },
+      "shares": {
+        "label": "Common Stock, Shares, Outstanding",
+        "value": 275880314,
+        "unit": "shares",
+        "start": null,
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001996810-25-000011"
+        ]
+      },
+      "cash": {
+        "label": "Combined cash less restricted cash",
+        "value": 7767000000,
+        "unit": "USD",
+        "end": "2024-12-31",
+        "start": null,
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+          "us-gaap:RestrictedCash"
+        ],
+        "filings": [
+          "0001996810-25-000011"
+        ]
+      },
+      "fcf": {
+        "label": "Operating cash flow less capital expenditures",
+        "value": 1700000000,
+        "unit": "USD",
+        "end": "2024-12-31",
+        "start": "2024-01-01",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+          "us-gaap:PaymentsToAcquireProductiveAssets"
+        ],
+        "filings": [
+          "0001996810-25-000011"
+        ]
+      }
+    },
+    "milestones": []
+  },
+  {
+    "symbol": "GEV",
+    "cik": 1996810,
+    "name": "GE Vernova Inc.",
+    "accession": "0001996810-26-000015",
+    "form": "10-K",
+    "period": "2025-12-31",
+    "filed": "2026-01-29",
+    "received": "2026-12-10T17:46:33+00:00",
+    "document": "https://www.sec.gov/Archives/edgar/data/1996810/000199681026000015/gev-20251231.htm",
+    "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001996810.json",
+    "metrics": {
+      "revenue": {
+        "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+        "value": 38068000000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"
+        ],
+        "filings": [
+          "0001996810-26-000015"
+        ]
+      },
+      "cfo": {
+        "label": "Net Cash Provided by (Used in) Operating Activities",
+        "value": 4987000000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+        ],
+        "filings": [
+          "0001996810-26-000015"
+        ]
+      },
+      "capex": {
+        "label": "Payments to Acquire Productive Assets",
+        "value": 1277000000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:PaymentsToAcquireProductiveAssets"
+        ],
+        "filings": [
+          "0001996810-26-000015"
+        ]
+      },
+      "short_borrowings": {
+        "label": "Short-term Debt",
+        "value": 63000000,
+        "unit": "USD",
+        "start": null,
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:ShortTermBorrowings"
+        ],
+        "filings": [
+          "0001996810-26-000015"
+        ]
+      },
+      "shares": {
+        "label": "Common Stock, Shares, Outstanding",
+        "value": 269529464,
+        "unit": "shares",
+        "start": null,
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001996810-26-000015"
+        ]
+      },
+      "cash": {
+        "label": "Combined cash less restricted cash",
+        "value": 8469000000,
+        "unit": "USD",
+        "end": "2025-12-31",
+        "start": null,
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+          "us-gaap:RestrictedCash"
+        ],
+        "filings": [
+          "0001996810-26-000015"
+        ]
+      },
+      "fcf": {
+        "label": "Operating cash flow less capital expenditures",
+        "value": 3710000000,
+        "unit": "USD",
+        "end": "2025-12-31",
+        "start": "2025-01-01",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+          "us-gaap:PaymentsToAcquireProductiveAssets"
+        ],
+        "filings": [
+          "0001996810-26-000015"
+        ]
+      },
+      "share_change": {
+        "label": "Change from prior annual filing share count",
+        "value": -2.3020308727066285,
+        "unit": "%",
+        "end": "2025-12-31",
+        "start": "2024-12-31",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:CommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001996810-25-000011",
+          "0001996810-26-000015"
+        ]
+      }
+    },
+    "milestones": [
+      {
+        "project": "SMR agreement",
+        "stage": "Announcement",
+        "note": "GE Vernova reports a commercial deployment agreement. Verify the binding order size and project funding separately before forecasting sales.",
+        "source": "https://www.sec.gov/Archives/edgar/data/1996810/000199681026000015/gev-20251231.htm",
+        "evidence_date": "2026-01-29",
+        "basis": "Issuer 10-K",
+        "due": ""
+      }
+    ]
+  },
+  {
+    "symbol": "OKLO",
+    "cik": 1849056,
+    "name": "Oklo Inc.",
+    "accession": "0001628280-25-014490",
+    "form": "10-K",
+    "period": "2024-12-31",
+    "filed": "2025-03-24",
+    "received": "2026-12-10T17:46:33+00:00",
+    "document": "https://www.sec.gov/Archives/edgar/data/1849056/000162828025014490/oklo-20241231.htm",
+    "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001849056.json",
+    "metrics": {
+      "cfo": {
+        "label": "Net Cash Provided by (Used in) Operating Activities",
+        "value": -38390000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+        ],
+        "filings": [
+          "0001628280-25-014490"
+        ]
+      },
+      "capex": {
+        "label": "Payments to Acquire Property, Plant, and Equipment",
+        "value": 352000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001628280-25-014490"
+        ]
+      },
+      "cash": {
+        "label": "Cash and Cash Equivalents, at Carrying Value",
+        "value": 97132000,
+        "unit": "USD",
+        "start": null,
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CashAndCashEquivalentsAtCarryingValue"
+        ],
+        "filings": [
+          "0001628280-25-014490"
+        ]
+      },
+      "shares": {
+        "label": "Common Stock, Shares, Outstanding",
+        "value": 137706596,
+        "unit": "shares",
+        "start": null,
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001628280-25-014490"
+        ]
+      },
+      "fcf": {
+        "label": "Operating cash flow less capital expenditures",
+        "value": -38742000,
+        "unit": "USD",
+        "end": "2024-12-31",
+        "start": "2024-01-01",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001628280-25-014490"
+        ]
+      }
+    },
+    "milestones": []
+  },
+  {
+    "symbol": "OKLO",
+    "cik": 1849056,
+    "name": "Oklo Inc.",
+    "accession": "0001628280-26-018698",
+    "form": "10-K",
+    "period": "2025-12-31",
+    "filed": "2026-03-17",
+    "received": "2026-12-10T17:46:33+00:00",
+    "document": "https://www.sec.gov/Archives/edgar/data/1849056/000162828026018698/oklo-20251231.htm",
+    "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001849056.json",
+    "metrics": {
+      "cfo": {
+        "label": "Net Cash Provided by (Used in) Operating Activities",
+        "value": -82174000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+        ],
+        "filings": [
+          "0001628280-26-018698"
+        ]
+      },
+      "capex": {
+        "label": "Payments to Acquire Property, Plant, and Equipment",
+        "value": 33205000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001628280-26-018698"
+        ]
+      },
+      "cash": {
+        "label": "Cash and Cash Equivalents, at Carrying Value",
+        "value": 788445000,
+        "unit": "USD",
+        "start": null,
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CashAndCashEquivalentsAtCarryingValue"
+        ],
+        "filings": [
+          "0001628280-26-018698"
+        ]
+      },
+      "shares": {
+        "label": "Common Stock, Shares, Outstanding",
+        "value": 160514103,
+        "unit": "shares",
+        "start": null,
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001628280-26-018698"
+        ]
+      },
+      "fcf": {
+        "label": "Operating cash flow less capital expenditures",
+        "value": -115379000,
+        "unit": "USD",
+        "end": "2025-12-31",
+        "start": "2025-01-01",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001628280-26-018698"
+        ]
+      },
+      "share_change": {
+        "label": "Change from prior annual filing share count",
+        "value": 16.562392552350946,
+        "unit": "%",
+        "end": "2025-12-31",
+        "start": "2024-12-31",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:CommonStockSharesOutstanding"
+        ],
+        "filings": [
+          "0001628280-25-014490",
+          "0001628280-26-018698"
+        ]
+      }
+    },
+    "milestones": [
+      {
+        "project": "Idaho National Laboratory",
+        "stage": "Site approval / permit",
+        "note": "DOE site-use permit reported by the issuer. A site-use permit does not authorize commercial operations.",
+        "source": "https://www.sec.gov/Archives/edgar/data/1849056/000162828026018698/oklo-20251231.htm",
+        "evidence_date": "2026-03-17",
+        "basis": "Issuer 10-K",
+        "due": ""
+      }
+    ]
+  },
+  {
+    "symbol": "SMR",
+    "cik": 1822966,
+    "name": "NUSCALE POWER Corp",
+    "accession": "0001822966-25-000024",
+    "form": "10-K",
+    "period": "2024-12-31",
+    "filed": "2025-03-03",
+    "received": "2026-12-10T17:46:33+00:00",
+    "document": "https://www.sec.gov/Archives/edgar/data/1822966/000182296625000024/smr-20241231.htm",
+    "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001822966.json",
+    "metrics": {
+      "revenue": {
+        "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+        "value": 37045000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"
+        ],
+        "filings": [
+          "0001822966-25-000024"
+        ]
+      },
+      "cfo": {
+        "label": "Net Cash Provided by (Used in) Operating Activities",
+        "value": -108666000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+        ],
+        "filings": [
+          "0001822966-25-000024"
+        ]
+      },
+      "capex": {
+        "label": "Payments to Acquire Property, Plant, and Equipment",
+        "value": 44000,
+        "unit": "USD",
+        "start": "2024-01-01",
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001822966-25-000024"
+        ]
+      },
+      "cash": {
+        "label": "Cash and Cash Equivalents, at Carrying Value",
+        "value": 401556000,
+        "unit": "USD",
+        "start": null,
+        "end": "2024-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CashAndCashEquivalentsAtCarryingValue"
+        ],
+        "filings": [
+          "0001822966-25-000024"
+        ]
+      },
+      "fcf": {
+        "label": "Operating cash flow less capital expenditures",
+        "value": -108710000,
+        "unit": "USD",
+        "end": "2024-12-31",
+        "start": "2024-01-01",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001822966-25-000024"
+        ]
+      }
+    },
+    "milestones": []
+  },
+  {
+    "symbol": "SMR",
+    "cik": 1822966,
+    "name": "NUSCALE POWER Corp",
+    "accession": "0001822966-26-000018",
+    "form": "10-K",
+    "period": "2025-12-31",
+    "filed": "2026-02-26",
+    "received": "2026-12-10T17:46:33+00:00",
+    "document": "https://www.sec.gov/Archives/edgar/data/1822966/000182296626000018/smr-20251231.htm",
+    "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001822966.json",
+    "metrics": {
+      "revenue": {
+        "label": "Revenue from Contract with Customer, Excluding Assessed Tax",
+        "value": 31479000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax"
+        ],
+        "filings": [
+          "0001822966-26-000018"
+        ]
+      },
+      "cfo": {
+        "label": "Net Cash Provided by (Used in) Operating Activities",
+        "value": -459610000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities"
+        ],
+        "filings": [
+          "0001822966-26-000018"
+        ]
+      },
+      "capex": {
+        "label": "Payments to Acquire Property, Plant, and Equipment",
+        "value": 508000,
+        "unit": "USD",
+        "start": "2025-01-01",
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001822966-26-000018"
+        ]
+      },
+      "cash": {
+        "label": "Cash and Cash Equivalents, at Carrying Value",
+        "value": 836417000,
+        "unit": "USD",
+        "start": null,
+        "end": "2025-12-31",
+        "basis": "REPORTED",
+        "tags": [
+          "us-gaap:CashAndCashEquivalentsAtCarryingValue"
+        ],
+        "filings": [
+          "0001822966-26-000018"
+        ]
+      },
+      "fcf": {
+        "label": "Operating cash flow less capital expenditures",
+        "value": -460118000,
+        "unit": "USD",
+        "end": "2025-12-31",
+        "start": "2025-01-01",
+        "basis": "DERIVED",
+        "tags": [
+          "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+          "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment"
+        ],
+        "filings": [
+          "0001822966-26-000018"
+        ]
+      }
+    },
+    "milestones": [
+      {
+        "project": "US standard design",
+        "stage": "Design approval",
+        "note": "The issuer reports that NRC approved its second Standard Design Approval application in May 2025. Project construction, funding and commercial operation require separate evidence.",
+        "source": "https://www.sec.gov/Archives/edgar/data/1822966/000182296626000018/smr-20251231.htm",
+        "evidence_date": "2026-02-26",
+        "basis": "Issuer 10-K",
+        "due": ""
+      }
+    ]
+  }
+]

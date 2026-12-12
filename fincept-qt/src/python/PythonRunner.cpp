@@ -37,9 +37,10 @@
 
 namespace fincept::python {
 
-static QString energy_interpreter(const QString& script) {
+static QString bundled_worker_interpreter(const QString& script) {
 #ifdef Q_OS_WIN
-    if (script == QLatin1String("energy_intelligence/worker.py")) {
+    if (script == QLatin1String("energy_intelligence/worker.py") ||
+        script == QLatin1String("investment_research/worker.py") || script == QLatin1String("investment_desk/worker.py")) {
         const auto path = QCoreApplication::applicationDirPath() + QStringLiteral("/energy-runtime/python.exe");
         if (QFileInfo::exists(path))
             return path;
@@ -948,7 +949,7 @@ void PythonRunner::run_with_options(const QString& script, const QStringList& ar
         return;
     }
 
-    if (python_init_done_ && python_path_.isEmpty() && energy_interpreter(script).isEmpty()) {
+    if (python_init_done_ && python_path_.isEmpty() && bundled_worker_interpreter(script).isEmpty()) {
         cb({false,
             {},
             PythonSetupManager::instance().is_running() ? pyrunner_setup_pending_message()
@@ -1052,7 +1053,7 @@ void PythonRunner::start_next() {
     while (active_count_ < max_concurrent_ && !queue_.isEmpty()) {
         auto req = queue_.dequeue();
 
-        const auto bundled = energy_interpreter(req.script);
+        const auto bundled = bundled_worker_interpreter(req.script);
         if (python_path_.isEmpty() && bundled.isEmpty()) {
             // Python became unavailable — fail the request
             req.cb({false,

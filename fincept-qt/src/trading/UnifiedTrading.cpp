@@ -257,9 +257,27 @@ bool local_paper(const BrokerAccount& account) {
 /// already decided this, but credentials can change between that decision and the call, and
 /// a PAPER ticket must never reach a live exchange — so re-verify on the exact credentials
 /// about to be used. Returns an empty string when the call may proceed.
+const QString kReviewedLiveTicket = QStringLiteral(
+    "Live submissions require Investment Desk > Order and risk and an explicitly confirmed single-leg limit preview. "
+    "This account can still be inspected and its working broker orders cancelled.");
+
+// An unrecognized or contradictory credential set is neither a live nor a
+// paper designation. Keep legacy cancellations in the selected environment.
+bool live_credentials_match(const QString& broker_id, const IBroker& broker, const BrokerCredentials& creds) {
+    if (broker.is_paper_environment(creds))
+        return false;
+    if (broker_id == "alpaca")
+        return creds.api_key.startsWith("AK", Qt::CaseInsensitive) &&
+               (creds.additional_data == "live" || creds.additional_data.isEmpty());
+    return true;
+}
+
 QString paper_venue_refusal(const BrokerAccount& account, const IBroker& broker, const BrokerCredentials& creds) {
+    if (account.trading_mode == "live")
+        return live_credentials_match(account.broker_id, broker, creds) ? QString{} :
+            QStringLiteral("LIVE account requires matching live credentials.");
     if (account.trading_mode != "paper")
-        return {};
+        return QStringLiteral("Unknown account environment.");
     if (!creds.api_key.isEmpty() && broker.is_paper_environment(creds))
         return {};
     return QStringLiteral("Refusing to send a PAPER order: this account's credentials are not verified as the "
@@ -591,6 +609,13 @@ std::optional<UnifiedOrderResponse> ut_approval_gate(const QString& account_id, 
                                                      const QString& source, const QString& mode_tag,
                                                      const std::function<QJsonObject()>& payload,
                                                      const std::function<UtReduceOnlyCheck()>& reduce_only = {}) {
+    // The legacy router has no permission-scoped, quote-bound preview. Real
+    // orders use the reviewed desk adapter, including after saved layouts reopen.
+    if (mode_tag != QStringLiteral("paper")) {
+        ut_audit_action("Order refused outside reviewed ticket", QString(), account_id, mode_tag,
+                        {{"operation", op}, {"reason", kReviewedLiveTicket}});
+        return UnifiedOrderResponse{false, {}, kReviewedLiveTicket, mode_tag};
+    }
     const bool from_approval = ut_approved_depth > 0;
     if (from_approval || !approval_rule::needs_human_approval(source))
         return std::nullopt;
@@ -866,6 +891,8 @@ UnifiedOrderResponse UnifiedTrading::cancel_order(const QString& order_id) {
     }
 
     auto creds = broker->load_credentials();
+    if (session_->mode != live || !live_credentials_match(session_->broker, *broker, creds))
+        return {false, order_id, "LIVE cancellation requires live credentials.", live};
     rate_limit_broker(session_->broker);
     ut_audit_action("Order cancel requested", session_->broker, QString(), live, {{"order_id", order_id}});
     auto result = broker->cancel_order(creds, order_id);
@@ -1048,6 +1075,11 @@ UnifiedOrderResponse UnifiedTrading::modify_order(const QString& account_id, con
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, "", "Account not found: " + account_id, ""};
+    if (account.trading_mode != QLatin1String("paper")) {
+        ut_audit_action("Order refused outside reviewed ticket", account.broker_id, account_id, account.trading_mode,
+                        {{"operation", QStringLiteral("modify_order")}, {"reason", kReviewedLiveTicket}});
+        return {false, {}, kReviewedLiveTicket, account.trading_mode};
+    }
 
     if (local_paper(account)) {
         auto f = ut_modify_fields(order_id, modifications);
@@ -1324,6 +1356,11 @@ ApiResponse<CloseAllResult> UnifiedTrading::close_all_positions(const QString& a
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, std::nullopt, "Account not found: " + account_id};
+    if (account.trading_mode != QLatin1String("paper")) {
+        ut_audit_action("Order refused outside reviewed ticket", account.broker_id, account_id, account.trading_mode,
+                        {{"operation", QStringLiteral("close_all_positions")}, {"reason", kReviewedLiveTicket}});
+        return {false, std::nullopt, kReviewedLiveTicket};
+    }
 
     if (local_paper(account)) {
         CloseAllResult result;
@@ -1413,6 +1450,11 @@ ApiResponse<OrderPlaceResponse> UnifiedTrading::close_position(const QString& ac
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, std::nullopt, "Account not found: " + account_id};
+    if (account.trading_mode != QLatin1String("paper")) {
+        ut_audit_action("Order refused outside reviewed ticket", account.broker_id, account_id, account.trading_mode,
+                        {{"operation", QStringLiteral("close_position")}, {"reason", kReviewedLiveTicket}});
+        return {false, std::nullopt, kReviewedLiveTicket};
+    }
 
     // No approval gate: this is the engine's own close path — the whole position, on the
     // opposite side (local paper: a reduce_only order; a broker: IBroker::close_position
@@ -1502,6 +1544,11 @@ ApiResponse<OrderPlaceResponse> UnifiedTrading::close_holding(const QString& acc
     auto account = AccountManager::instance().get_account(account_id);
     if (account.account_id.isEmpty())
         return {false, std::nullopt, "Account not found: " + account_id};
+    if (account.trading_mode != QLatin1String("paper")) {
+        ut_audit_action("Order refused outside reviewed ticket", account.broker_id, account_id, account.trading_mode,
+                        {{"operation", QStringLiteral("close_holding")}, {"reason", kReviewedLiveTicket}});
+        return {false, std::nullopt, kReviewedLiveTicket};
+    }
 
     // The local simulator keeps delivery exposure as CNC positions — its own close path
     // already handles them (opposite side, reduce-only, full position).
@@ -1875,7 +1922,7 @@ void UnifiedTrading::place_basket_orders(const QString& account_id, const Basket
             gate_source = leg.source;
             break;
         }
-    if (!gate_source.isEmpty()) {
+    if (!gate_source.isEmpty() || account.trading_mode != QLatin1String("paper")) {
         if (auto gated = ut_approval_gate(account_id, QStringLiteral("basketorder"), gate_source, account.trading_mode,
                                           [&basket]() { return ActionCenter::serialize_basket_order(basket); })) {
             BasketOrderResult result;

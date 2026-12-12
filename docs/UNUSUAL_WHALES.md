@@ -1,4 +1,6 @@
-# Unusual Whales in Velo Terminal 4.9.0
+# Unusual Whales in Velo Terminal
+
+In 5.1.0, use **Options Flow → Market Data → Test connections** to check a saved token for flow alerts, current option quotes and gamma by strike. The checks use up to three read-only requests. **PASS** means the response contained usable rows for that request. Check quote age separately. A sample, missing entitlement or unknown quote time cannot authorize an order. See [data access and account setup](INVESTMENT_DESK.md#unusual-whales) for the procedure. The catalog below is a reference. Account entitlements control access.
 
 Open **Options Flow** for alerts, gamma, net premium, Indicator Charts, Data Explorer, Live Stream and Account Tools. Open **F&O → Chain** to compare index option strikes with a futures chart. Choose **Sample data** to try the terminal before subscribing. [Setup and navigation](USING_VELO.md#options-flow)
 

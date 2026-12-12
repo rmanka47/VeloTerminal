@@ -1398,6 +1398,10 @@ void ScreenerScreen::show_row_menu(const QPoint& pos) {
     QMenu menu(this);
     connect(menu.addAction(tr("Open %1 in Equity Research").arg(symbol)), &QAction::triggered, this,
             [this, symbol]() { open_symbol_in(QStringLiteral("equity_research"), symbol); });
+    connect(menu.addAction(tr("Company thesis and valuation")), &QAction::triggered, this, [symbol]() {
+        EventBus::instance().publish("nav.switch_screen", {{"screen_id", "equity_research"},
+                                                           {"section", "thesis"}, {"focus", symbol}});
+    });
     connect(menu.addAction(tr("Open %1 in Equity Trading").arg(symbol)), &QAction::triggered, this,
             [this, symbol]() { open_symbol_in(QStringLiteral("equity_trading"), symbol); });
     connect(menu.addAction(tr("Open %1 in News").arg(symbol)), &QAction::triggered, this,

@@ -2,5 +2,6 @@
   <qresource prefix="/unusual_whales">
     <file>catalog.json</file>
     <file>samples.json</file>
+    <file alias="paper_chain.json">../../scripts/investment_desk/fixtures/paper_chain.json</file>
   </qresource>
 </RCC>

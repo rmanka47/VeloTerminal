@@ -1,0 +1,543 @@
+{
+  "schema": "velo.spy-session/1",
+  "data_class": "SAMPLE",
+  "source": "Velo synthetic SPY quote/alert fixture v1. No records represent historical market activity.",
+  "symbol": "SPY",
+  "currency": "USD",
+  "calendar": "NYSE_RTH",
+  "holdout_start": "2025-03-19T12:00:00-04:00",
+  "flow_definition": "Manually assigned synthetic bullish-call classifications. They do not establish buyer intent.",
+  "contracts": [
+    {
+      "contract": "SPY250404C00500000",
+      "expiry": "2025-04-04",
+      "right": "C",
+      "strike": 500,
+      "multiplier": 100,
+      "adjusted": false,
+      "known_at": "2025-03-19T09:00:00-04:00"
+    },
+    {
+      "contract": "SPY250404C00505000",
+      "expiry": "2025-04-04",
+      "right": "C",
+      "strike": 505,
+      "multiplier": 100,
+      "adjusted": false,
+      "known_at": "2025-03-19T09:00:00-04:00"
+    }
+  ],
+  "sessions": [
+    {
+      "date": "2025-03-19",
+      "spots": [
+        {
+          "timestamp": "2025-03-19T09:54:58-04:00",
+          "available_at": "2025-03-19T09:54:59-04:00",
+          "price": 500.21
+        },
+        {
+          "timestamp": "2025-03-19T09:59:58-04:00",
+          "available_at": "2025-03-19T09:59:59-04:00",
+          "price": 500.33
+        },
+        {
+          "timestamp": "2025-03-19T10:24:58-04:00",
+          "available_at": "2025-03-19T10:24:59-04:00",
+          "price": 500.25
+        },
+        {
+          "timestamp": "2025-03-19T10:29:58-04:00",
+          "available_at": "2025-03-19T10:29:59-04:00",
+          "price": 500.37
+        },
+        {
+          "timestamp": "2025-03-19T10:54:58-04:00",
+          "available_at": "2025-03-19T10:54:59-04:00",
+          "price": 500.52
+        },
+        {
+          "timestamp": "2025-03-19T10:59:58-04:00",
+          "available_at": "2025-03-19T10:59:59-04:00",
+          "price": 500.4
+        },
+        {
+          "timestamp": "2025-03-19T11:24:58-04:00",
+          "available_at": "2025-03-19T11:24:59-04:00",
+          "price": 500.32
+        },
+        {
+          "timestamp": "2025-03-19T11:29:58-04:00",
+          "available_at": "2025-03-19T11:29:59-04:00",
+          "price": 500.44
+        },
+        {
+          "timestamp": "2025-03-19T11:54:58-04:00",
+          "available_at": "2025-03-19T11:54:59-04:00",
+          "price": 500.35
+        },
+        {
+          "timestamp": "2025-03-19T11:59:58-04:00",
+          "available_at": "2025-03-19T11:59:59-04:00",
+          "price": 500.47
+        },
+        {
+          "timestamp": "2025-03-19T12:24:58-04:00",
+          "available_at": "2025-03-19T12:24:59-04:00",
+          "price": 500.38
+        },
+        {
+          "timestamp": "2025-03-19T12:29:58-04:00",
+          "available_at": "2025-03-19T12:29:59-04:00",
+          "price": 500.5
+        },
+        {
+          "timestamp": "2025-03-19T12:54:58-04:00",
+          "available_at": "2025-03-19T12:54:59-04:00",
+          "price": 500.42
+        },
+        {
+          "timestamp": "2025-03-19T12:59:58-04:00",
+          "available_at": "2025-03-19T12:59:59-04:00",
+          "price": 500.54
+        },
+        {
+          "timestamp": "2025-03-19T13:24:58-04:00",
+          "available_at": "2025-03-19T13:24:59-04:00",
+          "price": 500.45
+        },
+        {
+          "timestamp": "2025-03-19T13:29:58-04:00",
+          "available_at": "2025-03-19T13:29:59-04:00",
+          "price": 500.57
+        },
+        {
+          "timestamp": "2025-03-19T13:54:58-04:00",
+          "available_at": "2025-03-19T13:54:59-04:00",
+          "price": 500.49
+        },
+        {
+          "timestamp": "2025-03-19T13:59:58-04:00",
+          "available_at": "2025-03-19T13:59:59-04:00",
+          "price": 500.61
+        },
+        {
+          "timestamp": "2025-03-19T14:24:58-04:00",
+          "available_at": "2025-03-19T14:24:59-04:00",
+          "price": 500.76
+        },
+        {
+          "timestamp": "2025-03-19T14:29:58-04:00",
+          "available_at": "2025-03-19T14:29:59-04:00",
+          "price": 500.64
+        },
+        {
+          "timestamp": "2025-03-19T14:54:58-04:00",
+          "available_at": "2025-03-19T14:54:59-04:00",
+          "price": 500.56
+        },
+        {
+          "timestamp": "2025-03-19T14:59:58-04:00",
+          "available_at": "2025-03-19T14:59:59-04:00",
+          "price": 500.68
+        },
+        {
+          "timestamp": "2025-03-19T15:24:58-04:00",
+          "available_at": "2025-03-19T15:24:59-04:00",
+          "price": 500.59
+        },
+        {
+          "timestamp": "2025-03-19T15:29:58-04:00",
+          "available_at": "2025-03-19T15:29:59-04:00",
+          "price": 500.71
+        }
+      ],
+      "quotes": [
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T09:59:58-04:00",
+          "available_at": "2025-03-19T09:59:59-04:00",
+          "bid": 1.06,
+          "ask": 1.1,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T10:04:58-04:00",
+          "available_at": "2025-03-19T10:04:59-04:00",
+          "bid": 0.88,
+          "ask": 0.93,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T10:29:58-04:00",
+          "available_at": "2025-03-19T10:29:59-04:00",
+          "bid": 0.98,
+          "ask": 1.02,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T10:34:58-04:00",
+          "available_at": "2025-03-19T10:34:59-04:00",
+          "bid": 1.4,
+          "ask": 1.45,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T10:59:58-04:00",
+          "available_at": "2025-03-19T10:59:59-04:00",
+          "bid": 0.88,
+          "ask": 0.92,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T11:04:58-04:00",
+          "available_at": "2025-03-19T11:04:59-04:00",
+          "bid": 0.86,
+          "ask": 0.91,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T11:29:58-04:00",
+          "available_at": "2025-03-19T11:29:59-04:00",
+          "bid": 1.08,
+          "ask": 1.05,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T11:34:58-04:00",
+          "available_at": "2025-03-19T11:34:59-04:00",
+          "bid": 1.22,
+          "ask": 1.27,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T11:59:58-04:00",
+          "available_at": "2025-03-19T11:59:59-04:00",
+          "bid": 1.04,
+          "ask": 1.08,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T12:04:58-04:00",
+          "available_at": "2025-03-19T12:04:59-04:00",
+          "bid": 1.02,
+          "ask": 1.07,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T12:29:58-04:00",
+          "available_at": "2025-03-19T12:29:59-04:00",
+          "bid": 1.13,
+          "ask": 1.17,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T12:34:58-04:00",
+          "available_at": "2025-03-19T12:34:59-04:00",
+          "bid": 0.96,
+          "ask": 1.01,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T12:59:58-04:00",
+          "available_at": "2025-03-19T12:59:59-04:00",
+          "bid": 1.08,
+          "ask": 1.12,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T13:04:58-04:00",
+          "available_at": "2025-03-19T13:04:59-04:00",
+          "bid": 1.29,
+          "ask": 1.34,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T13:29:58-04:00",
+          "available_at": "2025-03-19T13:29:59-04:00",
+          "bid": 1.22,
+          "ask": 1.26,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T13:34:58-04:00",
+          "available_at": "2025-03-19T13:34:59-04:00",
+          "bid": 1.47,
+          "ask": 1.52,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T13:59:37-04:00",
+          "available_at": "2025-03-19T13:59:38-04:00",
+          "bid": 1.3,
+          "ask": 1.34,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T14:04:58-04:00",
+          "available_at": "2025-03-19T14:04:59-04:00",
+          "bid": 1.22,
+          "ask": 1.27,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T14:29:58-04:00",
+          "available_at": "2025-03-19T14:29:59-04:00",
+          "bid": 1.03,
+          "ask": 1.07,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T14:34:58-04:00",
+          "available_at": "2025-03-19T14:34:59-04:00",
+          "bid": 1.09,
+          "ask": 1.14,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T14:59:58-04:00",
+          "available_at": "2025-03-19T14:59:59-04:00",
+          "bid": 1.08,
+          "ask": 1.12,
+          "bid_size": 3,
+          "ask_size": 2
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T15:04:58-04:00",
+          "available_at": "2025-03-19T15:04:59-04:00",
+          "bid": 1.2,
+          "ask": 1.25,
+          "bid_size": 2,
+          "ask_size": 4
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T15:29:58-04:00",
+          "available_at": "2025-03-19T15:29:59-04:00",
+          "bid": 0.9,
+          "ask": null,
+          "bid_size": 5,
+          "ask_size": null
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T15:34:58-04:00",
+          "available_at": "2025-03-19T15:34:59-04:00",
+          "bid": 1.02,
+          "ask": 1.07,
+          "bid_size": 2,
+          "ask_size": 4
+        }
+      ],
+      "flow": [
+        {
+          "id": "SAMPLE-01",
+          "classification": "bullish_call",
+          "premium_usd": 315000,
+          "timestamp": "2025-03-19T09:59:48-04:00",
+          "available_at": "2025-03-19T09:59:49-04:00"
+        },
+        {
+          "id": "SAMPLE-04",
+          "classification": "bullish_call",
+          "premium_usd": 315000,
+          "timestamp": "2025-03-19T11:29:48-04:00",
+          "available_at": "2025-03-19T11:29:49-04:00"
+        },
+        {
+          "id": "SAMPLE-05",
+          "classification": "bullish_call",
+          "premium_usd": 315000,
+          "timestamp": "2025-03-19T11:59:48-04:00",
+          "available_at": "2025-03-19T11:59:49-04:00"
+        },
+        {
+          "id": "SAMPLE-06",
+          "classification": "bullish_call",
+          "premium_usd": 315000,
+          "timestamp": "2025-03-19T12:29:48-04:00",
+          "available_at": "2025-03-19T12:29:49-04:00"
+        },
+        {
+          "id": "SAMPLE-08",
+          "classification": "bullish_call",
+          "premium_usd": 315000,
+          "timestamp": "2025-03-19T13:29:48-04:00",
+          "available_at": "2025-03-19T13:30:30-04:00"
+        },
+        {
+          "id": "SAMPLE-09",
+          "classification": "bullish_call",
+          "premium_usd": 315000,
+          "timestamp": "2025-03-19T13:59:48-04:00",
+          "available_at": "2025-03-19T13:59:49-04:00"
+        },
+        {
+          "id": "SAMPLE-11",
+          "classification": "bullish_call",
+          "premium_usd": 315000,
+          "timestamp": "2025-03-19T14:59:48-04:00",
+          "available_at": "2025-03-19T14:59:49-04:00"
+        },
+        {
+          "id": "SAMPLE-12",
+          "classification": "bullish_call",
+          "premium_usd": 315000,
+          "timestamp": "2025-03-19T15:29:48-04:00",
+          "available_at": "2025-03-19T15:29:49-04:00"
+        }
+      ],
+      "flow_coverage": [
+        {
+          "start": "2025-03-19T09:45:00-04:00",
+          "end": "2025-03-19T10:00:00-04:00",
+          "available_at": "2025-03-19T10:00:00-04:00"
+        },
+        {
+          "start": "2025-03-19T10:15:00-04:00",
+          "end": "2025-03-19T10:30:00-04:00",
+          "available_at": "2025-03-19T10:30:00-04:00"
+        },
+        {
+          "start": "2025-03-19T10:45:00-04:00",
+          "end": "2025-03-19T11:00:00-04:00",
+          "available_at": "2025-03-19T11:00:00-04:00"
+        },
+        {
+          "start": "2025-03-19T11:15:00-04:00",
+          "end": "2025-03-19T11:30:00-04:00",
+          "available_at": "2025-03-19T11:30:00-04:00"
+        },
+        {
+          "start": "2025-03-19T11:45:00-04:00",
+          "end": "2025-03-19T12:00:00-04:00",
+          "available_at": "2025-03-19T12:00:00-04:00"
+        },
+        {
+          "start": "2025-03-19T12:15:00-04:00",
+          "end": "2025-03-19T12:30:00-04:00",
+          "available_at": "2025-03-19T12:30:00-04:00"
+        },
+        {
+          "start": "2025-03-19T12:45:00-04:00",
+          "end": "2025-03-19T13:00:00-04:00",
+          "available_at": "2025-03-19T13:00:00-04:00"
+        },
+        {
+          "start": "2025-03-19T13:45:00-04:00",
+          "end": "2025-03-19T14:00:00-04:00",
+          "available_at": "2025-03-19T14:00:00-04:00"
+        },
+        {
+          "start": "2025-03-19T14:15:00-04:00",
+          "end": "2025-03-19T14:30:00-04:00",
+          "available_at": "2025-03-19T14:30:00-04:00"
+        },
+        {
+          "start": "2025-03-19T14:45:00-04:00",
+          "end": "2025-03-19T15:00:00-04:00",
+          "available_at": "2025-03-19T15:00:00-04:00"
+        },
+        {
+          "start": "2025-03-19T15:15:00-04:00",
+          "end": "2025-03-19T15:30:00-04:00",
+          "available_at": "2025-03-19T15:30:00-04:00"
+        }
+      ],
+      "analytics": [
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T09:55:00-04:00",
+          "available_at": "2025-03-19T09:56:00-04:00",
+          "field": "iv",
+          "value": 0.25
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T09:55:00-04:00",
+          "available_at": "2025-03-19T09:56:00-04:00",
+          "field": "delta",
+          "value": 0.54
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T09:55:00-04:00",
+          "available_at": "2025-03-19T09:56:00-04:00",
+          "field": "gamma",
+          "value": 0.049
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T09:55:00-04:00",
+          "available_at": "2025-03-19T09:56:00-04:00",
+          "field": "vega",
+          "value": 0.18
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T09:55:00-04:00",
+          "available_at": "2025-03-19T09:56:00-04:00",
+          "field": "theta",
+          "value": -0.05
+        },
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T09:55:00-04:00",
+          "available_at": "2025-03-19T09:56:00-04:00",
+          "field": "open_interest",
+          "value": 1300
+        }
+      ],
+      "prints": [
+        {
+          "contract": "SPY250404C00500000",
+          "timestamp": "2025-03-19T13:59:59-04:00",
+          "available_at": "2025-03-19T14:00:00-04:00",
+          "price": 1.32,
+          "size": 12
+        }
+      ]
+    }
+  ]
+}

@@ -16,8 +16,15 @@ Velo Terminal is a desktop workstation for researching investments, following ma
 | Equity Research and Screener | Find companies matching financial criteria. Examine a company’s statements, earnings, filings and peers. Use its valuation tools to see how changing a growth assumption affects a discounted cash-flow estimate. |
 | Portfolio | Record transactions and follow positions, gains and losses, allocation by sector and performance over time. This gives you a view of how individual positions affect the whole portfolio. |
 | Backtesting | Run strategy rules on historical prices. Compare simulated returns with a benchmark and inspect the trades and maximum drawdown, the largest decline from a previous peak. |
-| Equity Trading and Crypto Trading | Use a simulated account to practise entering orders. Live execution is also available for supported, connected broker or exchange accounts. |
+| Investment Desk | Compare two SPY replays, preview a limit order, reconcile fills and write a post-trade review. The default local test account operates on a fixed sample book. |
+| Equity Trading and Crypto Trading | Keep existing paper workflows, inspect broker accounts, or request cancellations. New live stock and option submissions are restricted to the reviewed Investment Desk route. Exchange workflows remain separate. |
 | Other research tools | Explore economic series, price derivatives, assemble repeatable tasks in the visual workflow editor, or export a research note from Report Builder as PDF or HTML. Optional AI chat and research tools use the model provider you select. |
+
+## Investment research and trading
+
+Start in **Equity Research → Thesis & Valuation** or right-click an equity in Watchlist or Screener. Read the [short interview script](INVESTMENT_DEMO.md), [account and operating guide](INVESTMENT_DESK.md) and [SPY import contract](SPY_REPLAY.md). The new stock and option desk starts in PAPER. Its local training orders have their own ledger. The existing paper account and Portfolio keep their original histories.
+
+**Important for earlier versions** — The equity Kill Switch requests cancellation of working live orders, including protective orders. It does not flatten positions. Review remaining exposure with the broker. **Stop new orders** on Investment Desk blocks new submissions and replacements for the selected account while preserving cancellation access.
 
 ## Energy Intelligence
 

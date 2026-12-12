@@ -385,6 +385,23 @@ void EquityTradingScreen::on_mode_toggled() {
     }
 
     const bool is_live = mode_btn_->isChecked();
+    if (is_live) {
+        auto& manager = AccountManager::instance();
+        const auto account = manager.get_account(focused_account_id_);
+        if (account.broker_id == "alpaca") {
+            QString error;
+            const auto credentials = manager.load_credentials(focused_account_id_, &error);
+            if (!error.isEmpty() || manager.connection_state(focused_account_id_) != ConnectionState::Connected ||
+                credentials.additional_data != "live" || !credentials.api_key.startsWith("AK") ||
+                credentials.api_secret.isEmpty()) {
+                mode_btn_->setChecked(false);
+                order_entry_->show_order_status(
+                    tr("Connect a verified Alpaca LIVE account first. Paper credentials cannot be switched to LIVE."),
+                    false);
+                return;
+            }
+        }
+    }
     mode_btn_->setText(is_live ? tr("LIVE") : tr("PAPER"));
     mode_btn_->setProperty("mode", is_live ? "live" : "paper");
     mode_btn_->style()->unpolish(mode_btn_);
@@ -664,18 +681,11 @@ void EquityTradingScreen::on_order_submitted(const UnifiedOrder& order) {
             }
         }
 
-        // Pre-send confirmation. Manual orders are synchronous (the trader is
-        // present), so approval is an inline modal — no pending-queue round-trip.
-        //   • LIVE accounts: ALWAYS confirm, unless the user explicitly opted this
-        //     account into one-click trading (Accounts dialog; off by default).
-        //   • Semi-Auto accounts (any mode): always confirm — one-click never
-        //     overrides an approval requirement the user turned on.
-        //   • PAPER (incl. a broker paper venue) in Auto mode: unchanged, no dialog.
-        // Headless paths (AI / workflow / broadcast) still queue via ActionCenter.
-        const bool semi_auto = ActionCenter::instance().should_queue(acct_id, "placeorder");
-        const bool is_live = (account.trading_mode == QLatin1String("live"));
-        const bool one_click = is_live && ActionCenter::instance().one_click_enabled(acct_id);
-        if (semi_auto || (is_live && !one_click)) {
+        if (account.trading_mode == QLatin1String("live")) {
+            order_entry_->show_order_status(tr("Use Investment Desk > Order and risk to preview and confirm a single-leg live limit order."), false);
+            return;
+        }
+        if (ActionCenter::instance().should_queue(acct_id, "placeorder")) {
             const QString acct_label = account.display_name.isEmpty() ? acct_id : account.display_name;
             // The ticket names the price currency: the quote's own when known, else the
             // order exchange's (venue table), else the broker account's.
@@ -690,15 +700,6 @@ void EquityTradingScreen::on_order_submitted(const UnifiedOrder& order) {
                 order_entry_->show_order_status(tr("Order cancelled"), false);
                 return;
             }
-        } else if (one_click) {
-            // The order itself is audited by UnifiedTrading; this says it went without a confirmation.
-            LOG_INFO(TAG, logf("Live order sent without confirmation (one-click)",
-                               {{"account", log_mask(acct_id)},
-                                {"broker", account.broker_id},
-                                {"symbol", order.symbol},
-                                {"side", order.side == OrderSide::Buy ? "buy" : "sell"},
-                                {"qty", order.quantity},
-                                {"one_click", true}}));
         }
 
         QPointer<EquityTradingScreen> self = this;

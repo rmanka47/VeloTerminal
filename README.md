@@ -10,7 +10,11 @@ On a 64-bit Intel or AMD Windows PC, download the installer, double-click it and
 
 [Windows installer and matching source](https://github.com/rmanka47/VeloTerminal/releases/latest)
 
-Version 5.0.0 adds **Navigate → Markets &amp; Data → Energy Intelligence**, a research workspace for physical petroleum markets, dated tanker activity, statistical event studies and local alerts. The bundled historical observations work offline. [Energy Intelligence guide](docs/ENERGY_INTELLIGENCE.md)
+Version 5.1.0 adds **Equity Research → Thesis & Valuation**, **Options Flow → Market Data** and **Navigate → Trading & Portfolio → Investment Desk**. Try the [interview walkthrough](docs/INVESTMENT_DEMO.md) to inspect an annual filing, compare a SPY options setup with its benchmark and reconcile an order in the local PAPER account. The included quotes are synthetic. No brokerage or data subscription is needed for the walkthrough.
+
+[Investment Desk guide and live prerequisites](docs/INVESTMENT_DESK.md) · [Import timestamped SPY quotes](docs/SPY_REPLAY.md)
+
+Version 5.0.0 introduced **Navigate → Markets &amp; Data → Energy Intelligence**, a research workspace for physical petroleum markets, dated tanker activity, statistical event studies and local alerts. The bundled historical observations work offline. [Energy Intelligence guide](docs/ENERGY_INTELLIGENCE.md)
 
 Version 4.9.0 introduced **Options Flow → Indicator Charts → + Add indicator**. Choose a US stock or ETF, overlay a moving average or Bollinger Bands, and compare RSI, MACD and options flow beneath the price. The sample works offline. Open **Options Flow** for flow alerts, gamma by strike, net premium, a searchable data explorer and live streams. Open **F&O → Chain → Sample chart & chain** to try the ES and NQ overlays without a key. [Setup and examples](docs/USING_VELO.md#options-flow) · [Complete coverage](docs/UNUSUAL_WHALES.md)
 
@@ -22,7 +26,8 @@ Version 4.9.0 introduced **Options Flow → Indicator Charts → + Add indicator
 | What drives my portfolio? | Watchlist, Portfolio | A list of instruments to follow, holdings, gains and losses, allocation and risk measures |
 | Would a trading rule have worked in the past? | Backtesting | A simulated history, benchmark comparisons and the size of past declines |
 | How does placing an order work? | Paper trading | A simulated order, position and account balance using virtual funds |
-| Can I execute a real trade? | Equity Trading or Crypto Trading | An order submitted through a configured live broker or exchange using its credentials and permissions |
+| How do I review stock or option risk? | Investment Desk → Order and risk | Preview a single-leg DAY limit order, inspect the cost and reconcile fills. Live Alpaca access is off by default and unverified against a funded account. |
+| What about other live equity brokers? | Equity Trading | Existing account views and cancellations remain. New live stock and option instructions require the reviewed Investment Desk route. Crypto exchange workflows remain separate. |
 | Can I automate or share my research? | Notebooks, Node Editor, AI Chat, Report Builder | Python calculations, repeatable workflows, analysis using a configured model and reports you can export |
 
 [Read the practical user guide](docs/USING_VELO.md) · [Open the two-page PDF guide](docs/Velo-Terminal-Guide.pdf) · [Build Velo on your computer](docs/GETTING_STARTED.md)

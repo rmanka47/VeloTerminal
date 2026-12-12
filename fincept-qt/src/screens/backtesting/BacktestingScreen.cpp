@@ -6,6 +6,7 @@
 //   BtAnalysisTabs.h      OPTIMISE · WALK-FWD · MONTE CARLO (settings strips + panes around BtAnalysisViews.h)
 //   BtSetupPanel.h        the input strip, the SETUP panel and the strategy picker
 //   BtRunController.h     queue / progress / cancel / parse + save off the GUI thread
+#include "core/events/EventBus.h"
 #include "screens/backtesting/BacktestingScreen.h"
 
 #include "core/logging/Logger.h"
@@ -430,6 +431,9 @@ void BacktestingScreen::build_command_bar() {
     bar_->add_action(QStringLiteral("run"), tr("RUN BACKTEST"), QStringLiteral("Ctrl+↵"),
                      tr("Backtest this setup (Ctrl+Enter runs the open tab's own analysis)"),
                      ui::ScreenCommandBar::Role::Primary, 100);
+    bar_->add_action(QStringLiteral("spy_replay"), tr("SPY OPTIONS REPLAY"), {},
+                     tr("Compare one fixed setup with and without its flow filter"),
+                     ui::ScreenCommandBar::Role::Normal, 50);
     bar_->set_overflow_text(tr("More"));
     connect(bar_, &ui::ScreenCommandBar::action_triggered, this, [this](const QString& id) {
         if (id == QLatin1String("run")) {
@@ -439,6 +443,8 @@ void BacktestingScreen::build_command_bar() {
                 run_pane_->run();
         } else if (id == QLatin1String("strategy")) {
             setup_->open_picker(bar_->action(QStringLiteral("strategy")));
+        } else if (id == QLatin1String("spy_replay")) {
+            EventBus::instance().publish("nav.switch_screen", {{"screen_id", "investment_desk"}, {"section", "replay"}});
         } else if (id == QLatin1String("pin")) {
             pin_active_run();
         }

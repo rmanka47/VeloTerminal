@@ -994,6 +994,11 @@ void WatchlistScreen::show_stock_menu(const QPoint& pos) {
     if (syms.size() == 1) {
         connect(menu->addAction(tr("Open in Equity Research")), &QAction::triggered, this,
                 [this, symbol]() { open_symbol_in(QStringLiteral("equity_research"), symbol); });
+        if (asset == QLatin1String("equity"))
+            connect(menu->addAction(tr("Company thesis and valuation")), &QAction::triggered, this, [symbol]() {
+                EventBus::instance().publish("nav.switch_screen", {{"screen_id", "equity_research"},
+                                                                   {"section", "thesis"}, {"focus", symbol}});
+            });
         // Indices, FX and futures / crypto pairs are not broker-tradable equities.
         if (asset == QLatin1String("equity"))
             connect(menu->addAction(tr("Open in Equity Trading")), &QAction::triggered, this,

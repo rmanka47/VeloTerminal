@@ -30,6 +30,7 @@ class QuantDataClient;
 
 namespace fincept::screens {
 
+class MarketDataConnections;
 class OptionsFlowChart;
 class UnusualWhalesAccountPanel;
 class UnusualWhalesExplorer;
@@ -63,6 +64,12 @@ class OptionsFlowScreen : public QWidget, public ISectionLinked {
     void show_selection();
     void update_controls();
     void manage_key();
+    void update_provenance();
+    QLabel* provenance_ = nullptr;
+    QDateTime observed_, received_;
+    bool stream_clock_ = false;
+    bool source_failed_ = false;
+    MarketDataConnections* connections_ = nullptr;
     bool live() const;
     quantdata::FlowQuery query() const;
 

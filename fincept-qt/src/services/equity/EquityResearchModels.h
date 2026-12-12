@@ -23,7 +23,10 @@ struct QuoteData {
     double prev_close = 0.0;
     double volume = 0.0;
     QString exchange;
-    qint64 timestamp = 0;
+    qint64 timestamp = 0; // fetch time in epoch seconds
+    qint64 market_time = 0; // market observation in epoch seconds, 0 if unknown
+    QString market_state;
+    QString provider;
 };
 
 // ── Company fundamentals ──────────────────────────────────────────────────────

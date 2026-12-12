@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QJsonValue>
 #include <QList>
 #include <QPair>
@@ -21,6 +22,10 @@ class UnusualWhalesStream final : public QWidget {
     explicit UnusualWhalesStream(QWidget* parent = nullptr);
     void set_source(bool live, bool has_key);
     void stop();
+
+  signals:
+    void latest_event(QDateTime observed, QDateTime received);
+    void session_ended();
 
   protected:
     void hideEvent(QHideEvent* event) override;
@@ -53,6 +58,7 @@ class UnusualWhalesStream final : public QWidget {
     QString last_ticker_ = QStringLiteral("SPY");
     QString last_contract_;
     bool showing_futures_ = false;
+    QDateTime observed_time_, received_time_;
     QList<QPair<QString, QByteArray>> pending_;
 };
 } // namespace fincept::screens

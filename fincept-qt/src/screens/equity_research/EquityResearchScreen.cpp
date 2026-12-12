@@ -14,6 +14,7 @@
 #include "screens/equity_research/EquityEarningsTab.h"
 #include "screens/equity_research/EquityFilingsTab.h"
 #include "screens/equity_research/EquityFinancialsTab.h"
+#include "screens/equity_research/EquityInvestmentTab.h"
 #include "screens/equity_research/EquityNewsTab.h"
 #include "screens/equity_research/EquityOptionsTab.h"
 #include "screens/equity_research/EquityOverviewTab.h"
@@ -105,6 +106,7 @@ struct ResearchTabSpec {
 };
 static const ResearchTabSpec kResearchTabs[] = {
     {"overview", QT_TRANSLATE_NOOP("EquityResearchScreen", "Overview")},
+    {"thesis", QT_TRANSLATE_NOOP("EquityResearchScreen", "Thesis && valuation")},
     {"financials", QT_TRANSLATE_NOOP("EquityResearchScreen", "Financials")},
     {"filings", QT_TRANSLATE_NOOP("EquityResearchScreen", "Filings")},
     {"analysis", QT_TRANSLATE_NOOP("EquityResearchScreen", "Analysis")},
@@ -316,6 +318,24 @@ void EquityResearchScreen::build_ui() {
 
     QWidget* const tabs[] = {
         overview_tab_,
+        deferred([this](QWidget* p) -> QWidget* {
+            investment_tab_ = new EquityInvestmentTab(p);
+            connect(investment_tab_, &EquityInvestmentTab::research_requested, this,
+                    [this](const QString& symbol) { load_symbol(symbol); });
+            connect(investment_tab_, &EquityInvestmentTab::quote_requested, this, [this](const QString& symbol) {
+                const auto& q = last_quote_;
+                if (symbol != current_symbol_ || q.symbol != symbol || last_info_.symbol != symbol ||
+                    last_info_.currency != "USD" || !std::isfinite(q.price) || q.price <= 0 || q.market_time <= 0 ||
+                    q.market_time > QDateTime::currentSecsSinceEpoch() || q.provider.isEmpty()) {
+                    investment_tab_->apply_reference(0, {}, {});
+                    return;
+                }
+                update_quote_provenance();
+                const auto observed = QDateTime::fromSecsSinceEpoch(q.market_time, QTimeZone::UTC).toString(Qt::ISODate);
+                investment_tab_->apply_reference(q.price, observed, quote_provenance_->text().section(" · ", 0, 2));
+            });
+            return investment_tab_;
+        }),
         financials_tab_,
         deferred([this](QWidget* p) -> QWidget* { return filings_tab_ = new EquityFilingsTab(p); }),
         deferred([this](QWidget* p) -> QWidget* { return analysis_tab_ = new EquityAnalysisTab(p); }),
@@ -539,6 +559,12 @@ QWidget* EquityResearchScreen::build_quote_bar() {
     mktcap_label_ = make_label(QString());
     rec_label_ = make_label(equity_fmt::dash());
     hl->addStretch();
+    quote_provenance_ = make_label({}, "erQuoteSource");
+    quote_provenance_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    hl->setStretchFactor(quote_provenance_, 50);
+    auto* clock = new QTimer(bar);
+    connect(clock, &QTimer::timeout, this, &EquityResearchScreen::update_quote_provenance);
+    clock->start(15000);
     return bar;
 }
 
@@ -650,6 +676,8 @@ void EquityResearchScreen::activate_tab(QWidget* tab) {
     const QString& s = current_symbol_;
     if (tab == overview_tab_)
         overview_tab_->set_symbol(s);
+    else if (tab == investment_tab_)
+        investment_tab_->set_symbol(s);
     else if (tab == financials_tab_)
         financials_tab_->set_symbol(s);
     else if (tab == filings_tab_)
@@ -750,6 +778,9 @@ void EquityResearchScreen::on_load_failed(const services::equity::LoadFailure& f
             set_price_tone(QStringLiteral("error"), f.message);
         }
     }
+
+    if (f.leg == QLatin1String("Quote"))
+        update_quote_provenance();
 
     // Resolve what the user typed: once per load, never for a resolved reload, never once a
     // quote proved the symbol exists, and never for a transport failure (the lookup would
@@ -916,6 +947,7 @@ void EquityResearchScreen::update_quote_bar(const services::equity::QuoteData& q
     sym_label_->setText(q.symbol);
     price_label_->setText(q.price > 0.0 ? equity_fmt::price(q.price, ccy) : kDash);
     set_price_tone(QString(), QString()); // a fresh quote clears any stale / error marking
+    update_quote_provenance();
 
     if (q.price > 0.0) {
         // An unchanged price (RELIANCE.NS before the open: 0.00, 0.00%) is neither up nor
@@ -952,9 +984,28 @@ void EquityResearchScreen::update_quote_details(const services::equity::QuoteDat
                            : tr("H/L: %1").arg(kDash));
 }
 
+void EquityResearchScreen::update_quote_provenance() {
+    if (!quote_provenance_)
+        return;
+    const auto& q = last_quote_;
+    const auto source = q.provider.isEmpty() ? QStringLiteral("Yahoo Finance") : q.provider;
+    const auto session = q.market_state.isEmpty() ? tr("Session unknown") : q.market_state;
+    const auto now = QDateTime::currentSecsSinceEpoch();
+    const bool expired = q.market_time <= 0 || q.market_time > now + 1 || now - q.market_time > 1200 ||
+                         price_label_->property("tone").toString() == QLatin1String("stale");
+    const auto status = q.price <= 0 ? tr("UNAVAILABLE") : expired ? tr("STALE") : tr("DELAYED");
+    const auto stamp = [](qint64 at) {
+        return at > 0 ? QDateTime::fromSecsSinceEpoch(at, QTimeZone::UTC).toString(Qt::ISODate) : tr("unreported");
+    };
+    const auto label = tr("%1 · %2 · %3 · %4").arg(status, source, session, stamp(q.market_time));
+    quote_provenance_->setText(label);
+    quote_provenance_->setToolTip(tr("%1\nRetrieved %2 · Research quote only").arg(label, stamp(q.timestamp)));
+}
+
 void EquityResearchScreen::reset_quote_bar() {
     const QString dash = equity_fmt::dash();
     last_quote_ = {};
+    update_quote_provenance();
     last_info_ = {};
     if (change_label_) {
         change_label_->setText(dash);
@@ -1264,7 +1315,7 @@ void EquityResearchScreen::hub_subscribe_broker_quote() {
     const QString topic = trading::broker_topic(quote_broker_id, quote_account_id, QStringLiteral("quote"), broker_sym);
     const QString sym = current_symbol_;
 
-    datahub::DataHub::instance().subscribe(this, topic, [this, sym](const QVariant& v) {
+    datahub::DataHub::instance().subscribe(this, topic, [this, sym, quote_broker_id](const QVariant& v) {
         if (!v.canConvert<trading::BrokerQuote>())
             return;
         const auto bq = v.value<trading::BrokerQuote>();
@@ -1276,7 +1327,10 @@ void EquityResearchScreen::hub_subscribe_broker_quote() {
         qd.high = bq.high;
         qd.low = bq.low;
         qd.volume = bq.volume;
-        qd.timestamp = bq.timestamp;
+        qd.provider = quote_broker_id;
+        qd.timestamp = QDateTime::currentSecsSinceEpoch();
+        // Several legacy broker adapters only report a fetch time. Do not
+        // present this timestamp as an exchange observation.
         update_quote_bar(qd);
     });
 

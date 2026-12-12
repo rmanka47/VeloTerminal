@@ -33,7 +33,7 @@ if(WIN32 AND CMAKE_HOST_WIN32)
     unset(_fincept_sdk_dirs)
 endif()
 
-project(VeloTerminal VERSION 5.0.0 LANGUAGES C CXX)
+project(VeloTerminal VERSION 5.1.0 LANGUAGES C CXX)
 
 # Strip C/C++ flags out of RC invocations — rc.exe only understands /D, /I, /fo.
 if(WIN32)
@@ -2221,10 +2221,15 @@ set(SCREEN_SOURCES
 
     # Derivatives Pricing
     src/screens/energy_intelligence/EnergyIntelligenceScreen.cpp
+    src/screens/investment_desk/InvestmentDeskScreen.cpp
+    src/screens/investment_desk/ReplayReview.cpp
+    src/screens/investment_desk/InvestmentDeskOrders.cpp
+    src/screens/investment_desk/InvestmentDeskJournal.cpp
     src/screens/energy_intelligence/EnergyResearchDesk.cpp
     src/screens/energy_intelligence/EnergyMaritime.cpp
     src/screens/energy_intelligence/EnergyMarkets.cpp
     src/screens/options_flow/OptionsFlowScreen.cpp
+    src/screens/options_flow/MarketDataConnections.cpp
     src/screens/options_flow/OptionsFlowChart.cpp
     src/screens/options_flow/UnusualWhalesExplorer.cpp
     src/screens/options_flow/UnusualWhalesStream.cpp
@@ -2497,6 +2502,7 @@ set(SCREEN_SOURCES
 
     # Equity Research (7 tabs)
     src/screens/equity_research/EquityResearchScreen.cpp
+    src/screens/equity_research/EquityInvestmentTab.cpp
     src/screens/equity_research/EquityStatementModel.cpp
     src/screens/equity_research/EquityResearchUi.cpp
     src/screens/equity_research/EquityValuationTab_Dcf.cpp
@@ -2942,10 +2948,15 @@ set_source_files_properties(
     src/screens/docs/DocsScreen_Pages_Trading.cpp
     src/screens/docs/DocsScreen_Pages_Data.cpp
     src/screens/energy_intelligence/EnergyIntelligenceScreen.cpp
+    src/screens/investment_desk/InvestmentDeskScreen.cpp
+    src/screens/investment_desk/ReplayReview.cpp
+    src/screens/investment_desk/InvestmentDeskOrders.cpp
+    src/screens/investment_desk/InvestmentDeskJournal.cpp
     src/screens/energy_intelligence/EnergyResearchDesk.cpp
     src/screens/energy_intelligence/EnergyMaritime.cpp
     src/screens/energy_intelligence/EnergyMarkets.cpp
     src/screens/options_flow/OptionsFlowScreen.cpp
+    src/screens/options_flow/MarketDataConnections.cpp
     src/screens/options_flow/OptionsFlowChart.cpp
     src/screens/options_flow/UnusualWhalesExplorer.cpp
     src/screens/options_flow/UnusualWhalesStream.cpp
@@ -3016,6 +3027,7 @@ set_source_files_properties(
     src/screens/calendars/CalendarsScreen.cpp
     src/screens/calendars/CalendarPanel.cpp
     src/screens/equity_research/EquityResearchScreen.cpp
+    src/screens/equity_research/EquityInvestmentTab.cpp
     src/screens/equity_research/EquityStatementModel.cpp
     src/screens/equity_research/EquityResearchUi.cpp
     src/screens/equity_research/EquityValuationTab_Dcf.cpp

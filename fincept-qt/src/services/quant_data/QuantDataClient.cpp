@@ -7,6 +7,8 @@
 
 #include <QCryptographicHash>
 #include <QJsonDocument>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -28,6 +30,26 @@ QByteArray credential_stamp(const QString& token, quint64 generation) {
     hash.addData(QByteArray(1, '\0'));
     hash.addData(QByteArray::number(generation));
     return hash.result();
+}
+
+// All native REST consumers of a provider token share its backoff. Store only
+// a non-reversible fingerprint; expiry and account replacement are independent.
+QMutex throttle_mutex;
+QHash<QByteArray, QDateTime> retry_times;
+
+QDateTime retry_after(const QNetworkReply* reply, QDateTime now) {
+    const auto header = reply->rawHeader("Retry-After").trimmed();
+    bool ok = false;
+    const auto seconds = header.toLongLong(&ok);
+    if (ok && seconds >= 0)
+        return now.addSecs(qBound<qint64>(1, seconds, 86400 * 30LL));
+    const auto date = QDateTime::fromString(QString::fromLatin1(header), Qt::RFC2822Date);
+    return date > now ? date.toUTC() : now.addSecs(60);
+}
+QDateTime wait_until(const QByteArray& identity, QDateTime now) {
+    QMutexLocker lock(&throttle_mutex);
+    retry_times.removeIf([&](QHash<QByteArray, QDateTime>::iterator item) { return item.value() <= now; });
+    return retry_times.value(identity);
 }
 
 QString changed_account() {
@@ -262,6 +284,13 @@ void QuantDataClient::send_json(const QUrl& endpoint, std::function<void(const Q
         return;
     }
 
+    const auto identity = credential_stamp(stored.value, 0);
+    if (const auto after = wait_until(identity, QDateTime::currentDateTimeUtc()); after.isValid()) {
+        last_http_status_ = 429;
+        emit request_failed(
+            tr("Unusual Whales rate limit. Retry after %1 UTC.").arg(after.toUTC().toString(Qt::ISODate)));
+        return;
+    }
     auto request = unusualwhales::authenticated_request(endpoint, stored.value, "application/json", kRequestDeadlineMs);
     QNetworkReply* reply;
     if (shape == ReplyShape::Account) {
@@ -296,47 +325,58 @@ void QuantDataClient::send_json(const QUrl& endpoint, std::function<void(const Q
             emit request_failed(tr("The Unusual Whales request timed out."));
         }
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, generation, shape, receive = std::move(receive)] {
-        if (active_ != reply)
-            return;
-        active_.clear();
-        reply->deleteLater();
-        last_http_status_ = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QString error = response_error(reply);
-        if (!error.isEmpty()) {
-            emit request_failed(error);
-            return;
-        }
-        // A different window may have removed or replaced the key during this fetch.
-        auto& credentials = SecureStorage::instance();
-        if (credentials.generation() != generation) {
-            const auto current = credentials.read(credential_name());
-            if (!current.found() ||
-                reply->request().rawHeader("Authorization") != "Bearer " + current.value.toLatin1()) {
-                emit request_failed(tr("The saved Unusual Whales key changed. Request the page again."));
-                return;
-            }
-        }
-        if (reply->bytesAvailable() > kResponseLimit) {
-            emit request_failed(tr("The Unusual Whales response exceeded the size limit."));
-            return;
-        }
-        const auto body = reply->readAll();
-        if (shape == ReplyShape::Account && body.trimmed().isEmpty()) {
-            receive({}, 0);
-            return;
-        }
-        const auto document = QJsonDocument::fromJson(body);
-        if (shape != ReplyShape::Object && document.isArray()) {
-            receive(QJsonObject{{QStringLiteral("data"), document.array()}}, body.size());
-            return;
-        }
-        if (!document.isObject()) {
-            emit request_failed(tr("Unusual Whales returned an invalid JSON response."));
-            return;
-        }
-        receive(document.object(), body.size());
-    });
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, generation, shape, identity, receive = std::move(receive)] {
+                if (active_ != reply)
+                    return;
+                active_.clear();
+                reply->deleteLater();
+                last_http_status_ = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+                if (last_http_status_ == 429) {
+                    const auto after = retry_after(reply, QDateTime::currentDateTimeUtc());
+                    {
+                        QMutexLocker lock(&throttle_mutex);
+                        retry_times.insert(identity, qMax(after, retry_times.value(identity)));
+                    }
+                    emit request_failed(
+                        tr("Unusual Whales rate limit. Retry after %1 UTC.").arg(after.toString(Qt::ISODate)));
+                    return;
+                }
+                const QString error = response_error(reply);
+                if (!error.isEmpty()) {
+                    emit request_failed(error);
+                    return;
+                }
+                // A different window may have removed or replaced the key during this fetch.
+                auto& credentials = SecureStorage::instance();
+                if (credentials.generation() != generation) {
+                    const auto current = credentials.read(credential_name());
+                    if (!current.found() ||
+                        reply->request().rawHeader("Authorization") != "Bearer " + current.value.toLatin1()) {
+                        emit request_failed(tr("The saved Unusual Whales key changed. Request the page again."));
+                        return;
+                    }
+                }
+                if (reply->bytesAvailable() > kResponseLimit) {
+                    emit request_failed(tr("The Unusual Whales response exceeded the size limit."));
+                    return;
+                }
+                const auto body = reply->readAll();
+                if (shape == ReplyShape::Account && body.trimmed().isEmpty()) {
+                    receive({}, 0);
+                    return;
+                }
+                const auto document = QJsonDocument::fromJson(body);
+                if (shape != ReplyShape::Object && document.isArray()) {
+                    receive(QJsonObject{{QStringLiteral("data"), document.array()}}, body.size());
+                    return;
+                }
+                if (!document.isObject()) {
+                    emit request_failed(tr("Unusual Whales returned an invalid JSON response."));
+                    return;
+                }
+                receive(document.object(), body.size());
+            });
 }
 
 } // namespace fincept::services

@@ -1222,8 +1222,10 @@ fincept_add_test(tst_quantdata_analytics
     tst_quantdata_analytics.cpp
     "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataAnalytics.cpp")
 
+qt6_add_resources(_UW_EXPLORER_TEST_RESOURCES "${PROJECT_SOURCE_DIR}/resources/unusual_whales/unusual_whales.qrc")
 fincept_add_test(tst_quantdata_client
     tst_quantdata_client.cpp
+    ${_UW_EXPLORER_TEST_RESOURCES}
     "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesAccountActions.cpp"
     "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataAnalytics.cpp"
     "${PROJECT_SOURCE_DIR}/src/services/quant_data/QuantDataClient.cpp"
@@ -1232,7 +1234,6 @@ fincept_add_test(tst_quantdata_client
     "${PROJECT_SOURCE_DIR}/src/core/logging/Logger.cpp")
 target_link_libraries(tst_quantdata_client PRIVATE Qt6::Network)
 
-qt6_add_resources(_UW_EXPLORER_TEST_RESOURCES "${PROJECT_SOURCE_DIR}/resources/unusual_whales/unusual_whales.qrc")
 fincept_add_test(tst_unusualwhales_explorer
     tst_unusualwhales_explorer.cpp
     "${PROJECT_SOURCE_DIR}/src/services/unusual_whales/UnusualWhalesExplorerData.cpp"
@@ -1287,7 +1288,15 @@ if(Python3_Interpreter_FOUND)
         -B -m unittest discover -p "test_*.py")
     set_tests_properties(energy_intelligence_worker PROPERTIES
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/scripts/energy_intelligence" TIMEOUT 120)
+    foreach(desk_suite IN ITEMS investment_research investment_desk)
+        add_test(NAME ${desk_suite}_worker COMMAND "${Python3_EXECUTABLE}"
+            -B -m unittest discover -p "test_*.py")
+        set_tests_properties(${desk_suite}_worker PROPERTIES
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/scripts/${desk_suite}" TIMEOUT 120)
+    endforeach()
 endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/MarketDataConnections.cmake")
 
 # One target that builds every suite and nothing of the app:
 #   cmake --build <build> --target fincept_unit_tests && ctest --test-dir <build>

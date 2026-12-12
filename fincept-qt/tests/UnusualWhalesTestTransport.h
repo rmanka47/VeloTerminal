@@ -39,6 +39,7 @@ class LocalReply final : public QNetworkReply {
         setUrl(request.url());
         open(QIODevice::ReadOnly | QIODevice::Unbuffered);
     }
+    void set_retry_after(const QByteArray& value) { setRawHeader("Retry-After", value); }
     void set_declared_size(qint64 size) { setHeader(QNetworkRequest::ContentLengthHeader, size); }
     void complete(int status, const QByteArray& data, bool final = true) {
         setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);

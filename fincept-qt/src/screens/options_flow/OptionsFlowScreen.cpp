@@ -1,5 +1,7 @@
 #include "screens/options_flow/OptionsFlowScreen.h"
 
+#include "core/market/MarketSessions.h"
+#include "screens/options_flow/MarketDataConnections.h"
 #include "screens/options_flow/OptionsFlowChart.h"
 #include "screens/options_flow/UnusualWhalesAccountPanel.h"
 #include "screens/options_flow/UnusualWhalesExplorer.h"
@@ -36,7 +38,16 @@
 namespace fincept::screens {
 namespace {
 
-enum FlowView { AlertsView, GammaView, PremiumView, ExplorerView, StreamView, AccountView, IndicatorView };
+enum FlowView {
+    AlertsView,
+    GammaView,
+    PremiumView,
+    ExplorerView,
+    StreamView,
+    AccountView,
+    IndicatorView,
+    ConnectionsView
+};
 
 QString flow_text(const QString& value) {
     return value.isEmpty() ? QStringLiteral("—") : value;
@@ -122,6 +133,44 @@ OptionsFlowScreen::OptionsFlowScreen(QWidget* parent) : QWidget(parent), client_
     connect(more_, &QPushButton::clicked, this, [this] { request_page(true); });
     connect(key_, &QPushButton::clicked, this, &OptionsFlowScreen::manage_key);
     connect(table_, &QTableWidget::itemSelectionChanged, this, &OptionsFlowScreen::show_selection);
+    auto* age_timer = new QTimer(this);
+    age_timer->setInterval(5000);
+    connect(age_timer, &QTimer::timeout, this, [this] {
+        if (isVisible())
+            update_provenance();
+    });
+    age_timer->start();
+    for (auto* child : findChildren<services::QuantDataClient*>()) {
+        if (child == client_ || connections_->isAncestorOf(qobject_cast<QWidget*>(child->parent())))
+            continue;
+        connect(child, &services::QuantDataClient::research_received, this, [this](const QJsonObject&) {
+            // Explorer records can be financial observations, metadata or account objects.
+            // The receipt says nothing about the time of any quote, print or Greek in them.
+            received_ = QDateTime::currentDateTimeUtc();
+            observed_ = {};
+            source_failed_ = false;
+            update_provenance();
+        });
+        connect(child, &services::QuantDataClient::request_failed, this, [this] {
+            source_failed_ = true;
+            update_provenance();
+        });
+    }
+    connect(stream_, &UnusualWhalesStream::latest_event, this, [this](QDateTime observed, QDateTime received) {
+        if (views_->currentIndex() != StreamView)
+            return;
+        observed_ = observed;
+        received_ = received;
+        stream_clock_ = true;
+        source_failed_ = false;
+        update_provenance();
+    });
+    connect(stream_, &UnusualWhalesStream::session_ended, this, [this] {
+        if (views_->currentIndex() == StreamView) {
+            source_failed_ = true;
+            update_provenance();
+        }
+    });
     reset_view();
 }
 
@@ -156,7 +205,15 @@ void OptionsFlowScreen::build_ui() {
         tr("Manage Unusual Whales watchlists and custom alerts. Browse existing account data in Data Explorer."));
     views_->addTab(tr("Indicator Charts"));
     views_->setTabToolTip(IndicatorView, tr("Add Unusual Whales studies and technical indicators to a price chart."));
+    views_->addTab(tr("Market Data"));
+    views_->setTabToolTip(ConnectionsView,
+                          tr("Test provider access and inspect flow alerts, current contract quotes and gamma."));
     root->addWidget(views_);
+    provenance_ = new QLabel(this);
+    provenance_->setTextFormat(Qt::PlainText);
+    provenance_->setObjectName("optionsFlowProvenance");
+    provenance_->setWordWrap(true);
+    root->addWidget(provenance_);
 
     auto* actions = new QHBoxLayout;
     auto* source_caption = new QLabel(tr("Source"), this);
@@ -272,6 +329,8 @@ void OptionsFlowScreen::build_ui() {
     contents_->addWidget(account_);
     indicators_ = new UnusualWhalesIndicatorChart(contents_);
     contents_->addWidget(indicators_);
+    connections_ = new MarketDataConnections(contents_);
+    contents_->addWidget(connections_);
     connect(account_, &UnusualWhalesAccountPanel::inspect_dataset, this, [this](const QString& path) {
         views_->setCurrentIndex(ExplorerView);
         explorer_->select_operation(path);
@@ -312,6 +371,7 @@ void OptionsFlowScreen::hideEvent(QHideEvent* event) {
     stream_->stop();
     account_->cancel();
     indicators_->cancel();
+    connections_->cancel();
     QWidget::hideEvent(event);
 }
 
@@ -363,7 +423,10 @@ void OptionsFlowScreen::switch_view() {
     stream_->stop();
     account_->cancel();
     indicators_->cancel();
-    if (views_->currentIndex() == IndicatorView)
+    connections_->cancel();
+    if (views_->currentIndex() == ConnectionsView)
+        contents_->setCurrentWidget(connections_);
+    else if (views_->currentIndex() == IndicatorView)
         contents_->setCurrentWidget(indicators_);
     else if (views_->currentIndex() == AccountView)
         contents_->setCurrentWidget(account_);
@@ -391,6 +454,14 @@ void OptionsFlowScreen::open_indicator_chart(const QString& ticker) {
 }
 
 bool OptionsFlowScreen::open_section(const QString& section, const QString& focus) {
+    if (section == "connections" || section == "flow" || section == "chain" || section == "gamma") {
+        views_->setCurrentIndex(ConnectionsView);
+        auto feature = section == "chain"   ? marketdesk::Feature::Chain
+                       : section == "gamma" ? marketdesk::Feature::Gamma
+                                            : marketdesk::Feature::Flow;
+        connections_->open(feature, focus);
+        return true;
+    }
     if (section == QStringLiteral("dataset_preview")) {
         // Energy Intelligence uses its own operator-managed gateway. The catalog preview is credential-free.
         source_->setCurrentIndex(0);
@@ -435,6 +506,13 @@ void OptionsFlowScreen::reset_view() {
     stream_->set_source(live(), has_key_);
     account_->set_source(live());
     indicators_->set_source(live(), has_key_);
+    connections_->set_source(live(), has_key_);
+    observed_ = {};
+    received_ = {};
+    source_failed_ = false;
+    stream_clock_ = false;
+    provenance_->setVisible(views_->currentIndex() != ConnectionsView);
+    update_provenance();
     if (views_->currentIndex() >= ExplorerView) {
         if (stored.is_err()) {
             status_->setText(QString::fromStdString(stored.error()));
@@ -475,6 +553,10 @@ void OptionsFlowScreen::request_page(bool append) {
     else if (automatic_->isChecked())
         timer_->start();
     if (!append) {
+        observed_ = {};
+        received_ = {};
+        source_failed_ = false;
+        update_provenance();
         cursor_ = {};
         used_cursors_.clear();
         trades_.clear();
@@ -564,6 +646,10 @@ void OptionsFlowScreen::accept_page(const quantdata::FlowPage& page) {
     if (!page.paging_note.isEmpty())
         summary += QLatin1Char(' ') + page.paging_note;
     status_->setText(summary);
+    observed_ = latest_trade_;
+    received_ = QDateTime::currentDateTimeUtc();
+    source_failed_ = false;
+    update_provenance();
     const QString latest =
         latest_trade_.isValid() ? latest_trade_.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")) : QStringLiteral("—");
     const QString read_at = QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
@@ -580,6 +666,10 @@ void OptionsFlowScreen::accept_analytics(const quantdata::AnalyticsPage& page) {
         return;
     }
     chart_->show_page(chart_kind(), page);
+    observed_ = page.as_of;
+    received_ = QDateTime::currentDateTimeUtc();
+    source_failed_ = false;
+    update_provenance();
     const QString expiry =
         page.expiration.isValid() ? tr("Expiry %1").arg(page.expiration.toString(Qt::ISODate)) : tr("All expirations");
     const QString source = live() ? tr("Unusual Whales") : tr("Fictional sample");
@@ -598,7 +688,24 @@ void OptionsFlowScreen::accept_analytics(const quantdata::AnalyticsPage& page) {
     update_controls();
 }
 
+void OptionsFlowScreen::update_provenance() {
+    using namespace core::market;
+    const auto now = QDateTime::currentDateTimeUtc();
+    const auto* venue = venue_by_code("NYSE");
+    const QString current = venue ? session_state_key(session_status(*venue, now).state) : tr("Unknown");
+    const QString state = !live()                ? QStringLiteral("SAMPLE")
+                          : source_failed_       ? QStringLiteral("STALE")
+                          : !received_.isValid() ? QStringLiteral("UNVERIFIED")
+                                                 : marketdesk::freshness(false, observed_, now, stream_clock_);
+    auto time = [](const QDateTime& t) { return t.isValid() ? t.toUTC().toString(Qt::ISODate) : tr("unreported"); };
+    provenance_->setText(tr("%1 · %2 · Last observation %3 · Receipt %4 · US equity session now %5")
+                             .arg(state, live() ? tr("Unusual Whales") : tr("Local training fixture"), time(observed_),
+                                  time(received_), current));
+}
+
 void OptionsFlowScreen::show_failure(const QString& message) {
+    source_failed_ = true;
+    update_provenance();
     loading_ = false;
     automatic_->setChecked(false);
     if (chart_view()) {
@@ -660,6 +767,7 @@ void OptionsFlowScreen::manage_key() {
     stream_->stop();
     account_->cancel();
     indicators_->cancel();
+    connections_->cancel();
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Unusual Whales API token"));
     auto* layout = new QVBoxLayout(&dialog);
